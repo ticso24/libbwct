@@ -107,7 +107,6 @@ namespace bwct
 		const JSON& operator=(String&& rh) noexcept;
 		const JSON& operator=(const char* rh);
 		const JSON& operator=(int64_t rh);
-		const JSON& operator=(Frac rh);
 		const JSON& operator=(const Array<JSON>& rh);
 		const JSON& operator=(Array<JSON>&& rh) noexcept;
 		const JSON& operator=(const AArray<JSON>& rh);

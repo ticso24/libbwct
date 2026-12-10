@@ -875,20 +875,6 @@ namespace bwct
 	}
 
 	const JSON&
-	JSON::operator=(Frac rh)
-	{
-#ifdef WITH_VARIANT
-		data.emplace<(int)Type::number>(rh.str());
-#else
-		clear();
-		type = Type::number;
-		str = new String;
-		*str = rh.str();
-#endif
-		return *this;
-	}
-
-	const JSON&
 	JSON::operator=(const Array<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
