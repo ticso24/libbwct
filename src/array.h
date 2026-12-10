@@ -149,22 +149,22 @@ namespace bwct
 			return const_iterator(&elements[max + 1]);
 		}
 		auto rbegin() {
-			return std::make_reverse_iterator(iterator(&elements[max]));
+			return std::make_reverse_iterator(end());
 		}
 		auto rend() {
-			return std::make_reverse_iterator(iterator(&elements[-1]));
+			return std::make_reverse_iterator(begin());
 		}
 		auto rbegin() const {
-			return std::make_reverse_iterator(const_iterator(&elements[max]));
+			return std::make_reverse_iterator(cend());
 		}
 		auto rend() const {
-			return std::make_reverse_iterator(const_iterator(&elements[-1]));
+			return std::make_reverse_iterator(cbegin());
 		}
 		auto crbegin() const {
-			return std::make_reverse_iterator(const_iterator(&elements[max]));
+			return std::make_reverse_iterator(cend());
 		}
 		auto crend() const {
-			return std::make_reverse_iterator(const_iterator(&elements[-1]));
+			return std::make_reverse_iterator(cbegin());
 		}
 		int max;
 		Array() noexcept;
@@ -211,16 +211,17 @@ namespace bwct
 		T& operator<<(T &&rh);
 		T& operator<<(const Array<T> &rh);
 		T& operator<<(Array<T> &&rh);
-		bool exists(const int i) noexcept;
+		bool exists(const int i) const noexcept;
 		int getsize() noexcept;
 		T& getlast();
 		T merge(const T& separator);
 		int size() const {
 			return max + 1;
 		}
-		void sort() noexcept;
-		void sort(int (*func) (const T**, const T**)) noexcept;
-		void shuffle() noexcept;
+		// not noexcept: operator< and the allocations may throw
+		void sort();
+		void sort(int (*func) (const T**, const T**));
+		void shuffle();
 		int indexof(T &value) const noexcept;
 		String tinfo() const;
 	};
@@ -325,6 +326,9 @@ namespace bwct
 			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
 			max++;
 			elements[i] = NULL;
+		} else {
+			// insert at end()
+			max = i;
 		}
 		elements[i] = new T(value);
 		return iterator(&elements[i]);
@@ -340,6 +344,9 @@ namespace bwct
 			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
 			max++;
 			elements[i] = NULL;
+		} else {
+			// insert at end()
+			max = i;
 		}
 		elements[i] = new T(std::move(value));
 		return iterator(&elements[i]);
@@ -350,16 +357,22 @@ namespace bwct
 	Array<T>::insert(const_iterator pos, int count, const T& value)
 	{
 		int i = pos.pos - elements;
-		setsize(max + count);
+		if (count <= 0) {
+			return iterator(&elements[i]);
+		}
+		setsize(std::max(max, i - 1) + count);
 		if (i <= max) {
 			memmove(&elements[i + count], &elements[i], sizeof(T*) * (max - i + 1));
-			max++;
-			for (int x = i; x < count; ++x) {
+			for (int x = 0; x < count; ++x) {
 				elements[i + x] = NULL;
 			}
+			max += count;
+		} else {
+			// insert at end()
+			max = i + count - 1;
 		}
-		for (int x = i; x < count; ++x) {
-			elements[i] = new T(value);
+		for (int x = 0; x < count; ++x) {
+			elements[i + x] = new T(value);
 		}
 		return iterator(&elements[i]);
 	}
@@ -391,13 +404,17 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::sort() noexcept
+	Array<T>::sort()
 	{
 		if (max < 1) {
 			return;
 		}
 		auto helper = [] (const T** a, const T** b) {
 			int ret = 0;
+			// NULL slots (see exists()) sort first
+			if (*a == NULL || *b == NULL) {
+				return (*a == *b) ? 0 : ((*a == NULL) ? -1 : +1);
+			}
 			if (**a < **b) {
 				ret = -1;
 			} else if (**a > **b) {
@@ -410,14 +427,22 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::sort(int (*func) (const T**, const T**)) noexcept
+	Array<T>::sort(int (*func) (const T**, const T**))
 	{
-		::qsort(elements, max + 1, sizeof(T*), (int (*)(const void*, const void*))func);
+		if (max < 1) {
+			return;
+		}
+		// std::sort instead of qsort: no function pointer cast and exceptions are allowed
+		std::sort(elements, elements + max + 1, [func] (T* a, T* b) {
+			const T* ca = a;
+			const T* cb = b;
+			return func(&ca, &cb) < 0;
+		});
 	}
 
 	template <class T>
 	void
-	Array<T>::shuffle() noexcept
+	Array<T>::shuffle()
 	{
 		Array<T> tmp = std::move(*this);
 		clear();
@@ -468,8 +493,12 @@ namespace bwct
 		for (int x = i; x < j; ++x) {
 			delete elements[x];
 		}
-		if (i != max)
-			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - i));
+		if (j <= max)
+			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - j + 1));
+		// clear the now unused slots, they still hold pointers to moved or deleted objects
+		for (int x = max - num + 1; x <= max; ++x) {
+			elements[x] = NULL;
+		}
 		max -= num;
 		return iterator(&elements[i]);
 	}
@@ -484,8 +513,12 @@ namespace bwct
 		for (int x = i; x < j; ++x) {
 			delete elements[x];
 		}
-		if (i != max)
-			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - i));
+		if (j <= max)
+			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - j + 1));
+		// clear the now unused slots, they still hold pointers to moved or deleted objects
+		for (int x = max - num + 1; x <= max; ++x) {
+			elements[x] = NULL;
+		}
 		max -= num;
 		return iterator(&elements[i]);
 	}
@@ -496,7 +529,8 @@ namespace bwct
 		if (i >= num_elem) {
 			int new_num = num_elem;
 			if (i >= 1024) {
-				new_num = i + 1024;
+				// grow geometrically, linear growth is O(n^2) for many push_back()
+				new_num = i + i / 2;
 			} else {
 				new_num = (new_num > 0) ? new_num : 8;
 				while (i >= new_num) {
@@ -517,9 +551,12 @@ namespace bwct
 	bool
 	Array<T>::operator==(const Array &lh) const noexcept
 	{
+		if (max != lh.max) {
+			return false;
+		}
 		for (int i = 0; i <= max; i++) {
 			if (elements[i] != NULL && lh.elements[i] != NULL) {
-				if (*elements[i] != *lh.elements[i]) {
+				if (!(*elements[i] == *lh.elements[i])) {
 					return false;
 				}
 			} else if (elements[i] != NULL || lh.elements[i] != NULL) {
@@ -533,31 +570,31 @@ namespace bwct
 	bool
 	Array<T>::operator!=(const Array &lh) const noexcept
 	{
-		for (int i = 0; i <= max; i++) {
-			if (elements[i] != NULL && lh.elements[i] != NULL) {
-				if (*elements[i] == *lh.elements[i]) {
-					return false;
-				}
-			} else if (elements[i] == NULL && lh.elements[i] == NULL) {
-				return false;
-			}
-		}
-		return true;
+		return !(*this == lh);
 	}
 
 	template <class T>
 	const Array<T>&
 	Array<T>::operator=(const Array &lh)
 	{
-		while (max >= 0) {
-			delete elements[max];
-			elements[max] = NULL;
-			max--;
+		if (this == &lh) {
+			return *this;
 		}
-		setsize(lh.max);
-		for (int i = 0; i <= lh.max; i++) {
-			(*this)[i] = lh[i];
+		// build the copy first, so we stay intact if an allocation throws
+		// NULL slots (see exists()) are copied as NULL slots
+		Array<T> tmp;
+		if (lh.max >= 0) {
+			tmp.setsize(lh.max);
+			for (int i = 0; i <= lh.max; i++) {
+				tmp.max = i;
+				if (lh.elements[i] != NULL) {
+					tmp.elements[i] = new T(*lh.elements[i]);
+				}
+			}
 		}
+		std::swap(num_elem, tmp.num_elem);
+		std::swap(max, tmp.max);
+		std::swap(elements, tmp.elements);
 		return *this;
 	}
 
@@ -610,7 +647,7 @@ namespace bwct
 		cassert(i <= max);
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
-			TError(S + "index " + i + "out of range");
+			TError(S + "index " + i + " is NULL");
 		}
 		return *me->elements[i];
 	};
@@ -624,7 +661,7 @@ namespace bwct
 			max = i;
 		}
 		if (!elements[i]) {
-			TError(S + "index " + i + "out of range");
+			TError(S + "index " + i + " is NULL");
 		}
 		return *elements[i];
 	};
@@ -637,7 +674,7 @@ namespace bwct
 		cassert(i <= max);
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
-			TError(S + "index " + i + "out of range");
+			TError(S + "index " + i + " is NULL and const");
 		}
 		return *me->elements[i];
 	};
@@ -726,6 +763,9 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::pop_back() {
+		if (max < 0) {
+			throw Error("Array::pop_back on empty array");
+		}
 		delete elements[max];
 		elements[max] = NULL;
 		max--;
@@ -752,9 +792,18 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::operator<<(const Array<T>& rh) {
-		setsize(max + rh.max + 1);
-		for (int64_t i = 0; i <= rh.max; i++) {
-			(*this)[max + 1] = rh[i];
+		// rh may be *this, so take the count before we start appending
+		const int num = rh.max + 1;
+		setsize(max + num);
+		for (int i = 0; i < num; i++) {
+			max++;
+			// NULL slots (see exists()) stay NULL slots
+			if (rh.elements[i] != NULL) {
+				elements[max] = new T(*rh.elements[i]);
+			}
+		}
+		if (max < 0) {
+			throw Error("Array::operator<< result is empty");
 		}
 		return *elements[max];
 	}
@@ -762,6 +811,10 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::operator<<(Array<T>&& rh) {
+		if (&rh == this) {
+			// can not steal from ourself
+			return (*this) << (const Array<T>&)rh;
+		}
 		setsize(max + rh.max + 1);
 		for (int64_t i = 0; i <= rh.max; i++) {
 			// steal the pointer from the source object
@@ -769,12 +822,15 @@ namespace bwct
 			elements[max] = rh.elements[i];
 			rh.elements[i] = NULL;
 		}
+		if (max < 0 || elements[max] == NULL) {
+			throw Error("Array::operator<< result is empty");
+		}
 		return *elements[max];
 	}
 
 	template <class T>
 	bool
-	Array<T>::exists(const int i) noexcept {
+	Array<T>::exists(const int i) const noexcept {
 		if (i > max || i < 0)
 			return 0;
 		return (elements[i] != NULL);
@@ -789,6 +845,9 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::getlast() {
+		if (max < 0) {
+			throw Error("Array::getlast on empty array");
+		}
 		if (!elements[max])
 			elements[max] = new T();
 		return *elements[max];

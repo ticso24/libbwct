@@ -16,8 +16,13 @@
 
 namespace bwct
 {
+
 	template <class T, class K = String, size_t buckets = 4>
 	class AArray {
+		static_assert(buckets > 0 && buckets <= 65536 && (buckets & (buckets - 1)) == 0,
+		    "unsupported buckets, must be a power of 2 up to 65536");
+	public:
+		using value_type = std::pair<K, T>;
 	private:
 		class Elem {
 		public:
@@ -28,7 +33,16 @@ namespace bwct
 				next = NULL;
 			}
 			~Elem() noexcept {
-				delete next;
+				Elem* current = next;
+				Elem* next_node;
+
+				while (current != NULL) {
+					next_node = current->next;
+					current->next = NULL;
+					delete current;
+					current = next_node;
+				}
+				next = NULL;
 			}
 		};
 		Elem* elems[buckets];
@@ -48,6 +62,7 @@ namespace bwct
 			Elem* e;
 			size_t b;
 
+			friend class AArray<T, K, buckets>;
 		public:
 			Iterator(const Iterator&) = default;
 			Iterator& operator=(const Iterator&) = default;
@@ -181,19 +196,20 @@ namespace bwct
 		void emplace(Args&&... args);
 		String tinfo() const;
 		int size() const {
-			int ret = -1;
+			int ret = 0;
 			for (auto& x: (*this)) {
 				++ret;
 			}
 			return ret;
 		}
-		iterator insert(const T& value);
-		iterator insert(T&& value );
-		iterator insert(const_iterator pos, const T& value);
-		iterator insert(const_iterator pos, T&& value );
+		// elements are key/value pairs, like std::unordered_map
+		iterator insert(const value_type& value);
+		iterator insert(value_type&& value );
+		iterator insert(const_iterator pos, const value_type& value);
+		iterator insert(const_iterator pos, value_type&& value );
 		template<class InputIt>
 		iterator insert(const_iterator pos, InputIt first, InputIt last);
-		iterator insert(const_iterator pos, std::initializer_list<T> ilist);
+		iterator insert(const_iterator pos, std::initializer_list<value_type> ilist);
 	};
 
 	template <class T, class K, size_t buckets>
@@ -280,6 +296,9 @@ namespace bwct
 	const AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(AArray<T, K, buckets>&& rhs) noexcept
 	{
+		if (this == &rhs) {
+			return *this;
+		}
 		clear();
 
 		for (size_t i = 0; i < buckets; i++) {
@@ -294,20 +313,13 @@ namespace bwct
 	const AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(const AArray<T, K, buckets>& rhs)
 	{
-		clear();
+		if (this == &rhs) {
+			return *this;
+		}
+		// copy first, so we stay intact if an allocation throws
+		AArray<T, K, buckets> tmp(rhs);
 		for (size_t i = 0; i < buckets; i++) {
-			if (rhs.elems[i] != NULL) {
-				elems[i] = new Elem;
-				elems[i]->data = rhs.elems[i]->data;
-				Elem** ep = &elems[i];
-				Elem* se = rhs.elems[i]->next;
-				while (se != NULL) {
-					(*ep)->next = new Elem;
-					(*ep)->next->data = se->data;
-					ep = &(*ep)->next;
-					se = se->next;
-				}
-			}
+			std::swap(elems[i], tmp.elems[i]);
 		}
 		return *this;
 	}
@@ -316,28 +328,10 @@ namespace bwct
 	const AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(std::initializer_list<std::pair<K, T>> ilist)
 	{
-		for (auto& x: ilist) {
-			auto h = std::hash<K>{}(x.first);
-			int bucket = getbucket(h);
-
-			Elem* e = elems[bucket];
-			if (e == NULL) {
-				e = new Elem;
-				elems[bucket] = e;
-				e->data = x;
-			} else {
-				while (e != NULL) {
-					if (e->data.first == x.first) {
-						break;
-					}
-					if (e->next == NULL) {
-						e->next = new Elem;
-						e->next->data = x;
-						break;
-					}
-					e = e->next;
-				}
-			}
+		// replace the whole content, like the other assignments do
+		AArray<T, K, buckets> tmp(ilist);
+		for (size_t i = 0; i < buckets; i++) {
+			std::swap(elems[i], tmp.elems[i]);
 		}
 		return *this;
 	}
@@ -368,33 +362,11 @@ namespace bwct
 	constexpr int
 	AArray<T, K, buckets>::getbucket(uint32_t h) noexcept
 	{
-		int ret = 0;
-		uint32_t mask = 0;
-
-		switch (buckets) {
-			case 2:
-			case 4:
-			case 8:
-			case 16:
-			case 32:
-			case 64:
-			case 128:
-			case 256:
-			case 512:
-			case 1024:
-			case 2048:
-			case 4096:
-			case 8192:
-			case 16384:
-			case 32768:
-			case 65536:
-				mask = buckets - 1;
-				ret = h & mask;
-				break;
-			default:
-				static_assert("unsupported buckets");
-		}
-		return ret;
+		// buckets is a power of 2 (static_assert in the class), so the mask
+		// is a compile time constant and the switch is not needed
+		// buckets == 1 gives mask 0, i.e. always bucket 0 as before
+		constexpr uint32_t mask = buckets - 1;
+		return h & mask;
 	}
 
 	template <class T, class K, size_t buckets>
@@ -493,18 +465,24 @@ namespace bwct
 	typename AArray<T, K, buckets>::iterator
 	AArray<T, K, buckets>::erase(iterator pos)
 	{
-		auto ret = pos + 1;
-		erase(*pos.first);
-		return ret;
+		// erase(key) only unlinks this one element, the next one stays valid
+		iterator next = pos;
+		++next;
+		K key = pos->first;
+		erase(key);
+		return iterator(this, next.e, next.b);
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
 	AArray<T, K, buckets>::erase(const_iterator pos)
 	{
-		auto ret = pos + 1;
-		erase(*pos.first);
-		return ret;
+		// erase(key) only unlinks this one element, the next one stays valid
+		const_iterator next = pos;
+		++next;
+		K key = pos->first;
+		erase(key);
+		return iterator(this, next.e, next.b);
 	}
 
 	template <class T, class K, size_t buckets>
@@ -514,13 +492,13 @@ namespace bwct
 		// TODO optimize
 		Array<K> tmp;
 		for (auto x = first; x != last; ++x) {
-			tmp.pushback(x->first);
+			tmp.push_back(x->first);
 		}
 
 		for (auto& x: tmp) {
-			erase(std::move(x));
+			erase(x);
 		}
-		return last;
+		return iterator(this, last.e, last.b);
 	}
 
 	template <class T, class K, size_t buckets>
@@ -530,13 +508,13 @@ namespace bwct
 		// TODO optimize
 		Array<K> tmp;
 		for (auto x = first; x != last; ++x) {
-			tmp.pushback(x->first);
+			tmp.push_back(x->first);
 		}
 
 		for (auto& x: tmp) {
-			erase(std::move(x));
+			erase(x);
 		}
-		return last;
+		return iterator(this, last.e, last.b);
 	}
 
 	template <class T, class K, size_t buckets>
@@ -544,7 +522,7 @@ namespace bwct
 	void
 	AArray<T, K, buckets>::emplace(Args&&... args)
 	{
-		auto tmp = T(std::forward<Args>(args)...);
+		value_type tmp(std::forward<Args>(args)...);
 		auto h = std::hash<K>{}(tmp.first);
 		int bucket = getbucket(h);
 
@@ -559,7 +537,8 @@ namespace bwct
 				}
 				if (e->next == NULL) {
 					e->next = new Elem;
-					return;
+					e = e->next;
+					break;
 				}
 				e = e->next;
 			}
@@ -709,7 +688,7 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const T& value)
+	AArray<T, K, buckets>::insert(const value_type& value)
 	{
 		auto h = std::hash<K>{}(value.first);
 		int bucket = getbucket(h);
@@ -728,6 +707,7 @@ namespace bwct
 				if (e->next == NULL) {
 					e->next = new Elem;
 					e->next->data = value;
+					e = e->next;
 					break;
 				}
 				e = e->next;
@@ -739,7 +719,7 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(T&& value )
+	AArray<T, K, buckets>::insert(value_type&& value )
 	{
 		auto h = std::hash<K>{}(value.first);
 		int bucket = getbucket(h);
@@ -758,6 +738,7 @@ namespace bwct
 				if (e->next == NULL) {
 					e->next = new Elem;
 					e->next->data = std::move(value);
+					e = e->next;
 					break;
 				}
 				e = e->next;
@@ -769,14 +750,14 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, const T& value)
+	AArray<T, K, buckets>::insert(const_iterator pos, const value_type& value)
 	{
 		return insert(value);
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, T&& value )
+	AArray<T, K, buckets>::insert(const_iterator pos, value_type&& value )
 	{
 		return insert(std::move(value));
 	}
@@ -786,20 +767,22 @@ namespace bwct
 	typename AArray<T, K, buckets>::iterator
 	AArray<T, K, buckets>::insert(const_iterator pos, InputIt first, InputIt last)
 	{
+		iterator ret = end();
 		for(auto i = first; i != last; ++i) {
-			return insert(*i);
+			ret = insert(*i);
 		}
-		return end();
+		return ret;
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, std::initializer_list<T> ilist)
+	AArray<T, K, buckets>::insert(const_iterator pos, std::initializer_list<value_type> ilist)
 	{
-		for(auto x: ilist) {
-			return insert(T(x));
+		iterator ret = end();
+		for(auto& x: ilist) {
+			ret = insert(x);
 		}
-		return end();
+		return ret;
 	}
 
 }

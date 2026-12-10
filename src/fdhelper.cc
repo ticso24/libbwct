@@ -13,6 +13,7 @@
 
 namespace bwct
 {
+
 	ssize_t
 	File::read(void *vptr, size_t n) {
 		cassert(opened());
@@ -132,15 +133,21 @@ namespace bwct
 		while (nleft > 0) {
 			ssize_t nwritten;
 			if ((nwritten = microwrite(ptr, nleft)) < 0) {
-				if (errno != EAGAIN && errno != EINTR)
-					return(nwritten);
+				if (errno != EAGAIN && errno != EINTR) {
+					// report what has been written so far (errno stays set),
+					// -1 only if nothing was written
+					return (nleft < n) ? (ssize_t)(n - nleft) : nwritten;
+				}
 				waitwrite();
+			} else if (nwritten == 0) {
+				// no progress, would loop forever: return a short count
+				break;
 			} else {
 				nleft -= nwritten;
 				ptr += nwritten;
 			}
 		}
-		return (n);
+		return (n - nleft);
 	}
 
 	void
@@ -183,7 +190,6 @@ namespace bwct
 
 	int
 	File::opened() const {
-		check();
 		return (fd >= 0);
 	}
 
@@ -196,12 +202,37 @@ namespace bwct
 	File::File(const File& file) : Base() {
 		rbufpos = NULL;
 		rbufsize = 0;
-		fd = dup(file.fd);
+		fd = (file.fd >= 0) ? dup(file.fd) : -1;
+		filename = file.filename;
+	}
+
+	File&
+	File::operator=(const File& file) {
+		// same semantics as the copy constructor: we get our own descriptor
+		if (this == &file) {
+			return *this;
+		}
+		int nfd = -1;
+		if (file.fd >= 0) {
+			nfd = dup(file.fd);
+			if (nfd < 0) {
+				throw Error(S + "dup failed: " + get_strerror(errno));
+			}
+		}
+		if (opened()) {
+			close();
+		}
+		fd = nfd;
+		filename = file.filename;
+		rbufpos = NULL;
+		rbufsize = 0;
+		return *this;
 	}
 
 	File::File(const String& path, int flags) {
 		rbufpos = NULL;
 		rbufsize = 0;
+		fd = -1;
 		open(path, flags);
 	}
 
@@ -231,6 +262,12 @@ namespace bwct
 
 	void
 	File::open(const String& path, int flags, int mode) {
+		// do not leak a previously opened descriptor
+		if (opened()) {
+			close();
+		}
+		rbufpos = NULL;
+		rbufsize = 0;
 		if (flags & O_CREAT) {
 			fd = ::open(path.c_str(), flags, mode);
 		} else {
@@ -245,7 +282,15 @@ namespace bwct
 
 	int64_t
 	File::lseek(int64_t offset, int whence) {
-		return ::lseek(fd, offset, whence);
+		// the kernel offset is ahead of the caller by our buffered read data
+		const int64_t koffset = (whence == SEEK_CUR) ? offset - (int64_t)rbufsize : offset;
+		const int64_t res = ::lseek(fd, koffset, whence);
+		if (res >= 0) {
+			// buffered data is stale after a seek
+			rbufsize = 0;
+			rbufpos = NULL;
+		}
+		return res;
 	}
 
 	String
@@ -329,6 +374,12 @@ namespace bwct
 		return realpath(path); // TODO realpath resolves softlinks as well
 	}
 
+	ssize_t
+	File::sendfile(File &infile) {
+		throw Error("sendfile not implemented in class File");
+		return 0;
+	}
+
 	FTask::FTask() {
 	}
 
@@ -354,7 +405,6 @@ namespace bwct
 	}
 
 	Stat::Stat(const String path) {
-		bzero(&s, sizeof(s));
 		lstat(path);
 	}
 
@@ -374,22 +424,23 @@ namespace bwct
 		s.uid = sp->st_uid;
 		s.gid = sp->st_gid;
 		s.rdev = sp->st_rdev;
-#ifdef BSD
+#if defined(BSD) || defined(__APPLE__)
 		s.atime = sp->st_atimespec.tv_sec;
-		s.atimeusec = sp->st_atimespec.tv_nsec * 1000;
+		s.atimeusec = sp->st_atimespec.tv_nsec / 1000;
 		s.ctime = sp->st_ctimespec.tv_sec;
-		s.ctimeusec = sp->st_ctimespec.tv_nsec * 1000;
+		s.ctimeusec = sp->st_ctimespec.tv_nsec / 1000;
 		s.mtime = sp->st_mtimespec.tv_sec;
-		s.mtimeusec = sp->st_mtimespec.tv_nsec * 1000;
+		s.mtimeusec = sp->st_mtimespec.tv_nsec / 1000;
 		s.flags = sp->st_flags;
 		s.gen = sp->st_gen;
 #else
-		s.atime = sp->st_atime;
-		s.ctime = sp->st_ctime;
-		s.mtime = sp->st_mtime;
-		s.atimeusec = 0;
-		s.ctimeusec = 0;
-		s.mtimeusec = 0;
+		// POSIX.1-2008 names, no file flags and generation number
+		s.atime = sp->st_atim.tv_sec;
+		s.atimeusec = sp->st_atim.tv_nsec / 1000;
+		s.ctime = sp->st_ctim.tv_sec;
+		s.ctimeusec = sp->st_ctim.tv_nsec / 1000;
+		s.mtime = sp->st_mtim.tv_sec;
+		s.mtimeusec = sp->st_mtim.tv_nsec / 1000;
 		s.flags = 0;
 		s.gen = 0;
 #endif
@@ -403,7 +454,11 @@ namespace bwct
 		int ret;
 		struct stat st;
 		ret = ::stat(path.c_str(), &st);
-		init(&st);
+		if (ret == 0) {
+			init(&st);
+		} else {
+			bzero(&s, sizeof(s));
+		}
 		return ret;
 	}
 
@@ -412,7 +467,11 @@ namespace bwct
 		int ret;
 		struct stat st;
 		ret = ::lstat(path.c_str(), &st);
-		init(&st);
+		if (ret == 0) {
+			init(&st);
+		} else {
+			bzero(&s, sizeof(s));
+		}
 		return ret;
 	}
 
@@ -421,7 +480,11 @@ namespace bwct
 		int ret;
 		struct stat st;
 		ret = ::fstat(fd, &st);
-		init(&st);
+		if (ret == 0) {
+			init(&st);
+		} else {
+			bzero(&s, sizeof(s));
+		}
 		return ret;
 	}
 
@@ -460,8 +523,9 @@ namespace bwct
 	Dir::open(const String& ndir) {
 		if (dir != NULL)
 			closedir(dir);
+		dir = NULL;
 		dirname = ndir;
-		if (dirname[dirname.length()] != '/')
+		if (dirname.length() > 0 && dirname[dirname.length() - 1] != '/')
 			dirname += "/";
 		dir = opendir(dirname.c_str());
 		entry = NULL;
@@ -469,7 +533,10 @@ namespace bwct
 
 	int
 	Dir::read() {
-		cassert(dir != NULL);
+		// a real check, opendir() may have failed and cassert is gone in release builds
+		if (dir == NULL) {
+			throw Error(S + "directory " + dirname + " is not open");
+		}
 		entry = readdir(dir);
 		if (entry != NULL) {
 			name = entry->d_name;
@@ -482,4 +549,5 @@ namespace bwct
 	Dir::opened() {
 		return (dir != NULL);
 	}
+
 }

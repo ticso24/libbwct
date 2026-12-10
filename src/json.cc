@@ -105,11 +105,15 @@ namespace bwct
 	}
 
 	void
-	JSON::parse(const String& json)
+	JSON::parse(const String& json, int64_t maxdepth)
 	{
 		Parserargs args(json);
+		args.maxdepth = maxdepth;
 		iparse(args);
-		cassert(args.parserpos == (int64_t)json.length());
+		// must be a real check, cassert is gone in release builds
+		if (args.parserpos != (int64_t)json.length()) {
+			TError(parseerrormsg("unexpected data after JSON value", args));
+		}
 	}
 
 	String
@@ -151,6 +155,9 @@ namespace bwct
 		uint8_t c;
 
 		while ((c = str[args.parserpos]) != '"') {
+			if (c == '\0') {
+				TError(parseerrormsg("unterminated string error", args));
+			}
 			switch (c) {
 			case '\\':
 				args.parserpos += 1;
@@ -167,7 +174,7 @@ namespace bwct
 				case 'u':
 					{
 						args.parserpos += 1;
-						uint16_t hval = 0;
+						uint32_t hval = 0;
 						for (int i = 0; i < 4; i++) {
 							hval <<= 4;
 							c = str[args.parserpos];
@@ -206,17 +213,60 @@ namespace bwct
 							args.parserpos += 1;
 							args.columnnr += 1;
 						}
-						if (hval < 0x80) {
-							ret.push_back(hval & 0x7f);
-						} else if (hval < 0x0800) {
-							ret.push_back(0xc0 + ((hval >> 6) & 0x1f));
-							ret.push_back(0x80 + (((hval >> 0) & 0x3f)));
-						} else {
-							// we only handle up to 16bit, so this is the last one to handle
-							ret.push_back(0xe0 + ((hval >> 12) & 0x1f));
-							ret.push_back(0x80 + (((hval >> 6) & 0x3f)));
-							ret.push_back(0x80 + (((hval >> 0) & 0x3f)));
+						if ((hval & 0xfc00) == 0xd800) {
+							if (str[args.parserpos] == '\0' || str[args.parserpos + 1] == '\0') {
+								TError(parseerrormsg("\\u encoding error for low surrogate", args));
+							}
+							uint32_t lval = 0;
+							// high surrogate, we need a continuation
+							if ((str[args.parserpos] != '\\') || (str[args.parserpos + 1] != 'u')) {
+								TError(parseerrormsg("high surrogate without following \\u encoding error", args));
+							}
+							args.parserpos += 2;
+							for (int i = 0; i < 4; i++) {
+								lval <<= 4;
+								c = str[args.parserpos];
+								switch(c) {
+								case 'a':
+								case 'b':
+								case 'c':
+								case 'd':
+								case 'e':
+								case 'f':
+									lval |= 10 + c - 'a';
+									break;
+								case 'A':
+								case 'B':
+								case 'C':
+								case 'D':
+								case 'E':
+								case 'F':
+									lval |= 10 + c - 'A';
+									break;
+								case '0':
+								case '1':
+								case '2':
+								case '3':
+								case '4':
+								case '5':
+								case '6':
+								case '7':
+								case '8':
+								case '9':
+									lval |= c - '0';
+									break;
+								default:
+									TError(parseerrormsg("\\u encoding error for low surrogate", args));
+								}
+								args.parserpos += 1;
+								args.columnnr += 1;
+							}
+							if ((lval & 0xfc00) != 0xdc00) {
+								TError(parseerrormsg("high surrogate without following low surrogate error", args));
+							}
+							hval = 0x10000 + (((hval & 0x3ff) << 10) | (lval & 0x3ff));
 						}
+						ret.add_uint32(hval);
 					}
 					break;
 				case 'b':
@@ -263,10 +313,16 @@ namespace bwct
 	void
 	JSON::iparse(Parserargs& args)
 	{
-		const char* str = args.json.c_str();
+		const char* jstr = args.json.c_str();
 #ifndef WITH_VARIANT
 		clear();
 #endif
+
+		if (args.depth == args.maxdepth) {
+			TError(parseerrormsg((S + "json max parsedepth of " + args.maxdepth + " reached").c_str(), args));
+		}
+		++args.depth;
+
 		parsewhitespace(args);
 		if (args.json.strncmp(args.parserpos, "\"")) {
 			args.parserpos += 1;
@@ -294,7 +350,7 @@ namespace bwct
 				args.parserpos += 1;
 				args.columnnr += 1;
 				parsewhitespace(args);
-				if (str[args.parserpos] == ']') {
+				if (jstr[args.parserpos] == ']') {
 					args.parserpos += 1;
 					args.columnnr += 1;
 					parsewhitespace(args);
@@ -306,8 +362,8 @@ namespace bwct
 #endif
 					int64_t newpos = array->max + 1;
 					(*array)[newpos].iparse(args);
-					if (str[args.parserpos] != ',') {
-						if (str[args.parserpos] != ']') {
+					if (jstr[args.parserpos] != ',') {
+						if (jstr[args.parserpos] != ']') {
 							TError(parseerrormsg("no closing ']'", args));
 						}
 						args.parserpos += 1;
@@ -334,21 +390,21 @@ namespace bwct
 				args.parserpos += 1;
 				args.columnnr += 1;
 				parsewhitespace(args);
-				if (str[args.parserpos] == '}') {
+				if (jstr[args.parserpos] == '}') {
 					args.parserpos += 1;
 					args.columnnr += 1;
 					parsewhitespace(args);
 					cont = false;
 				}
 				while (cont) {
-					if (str[args.parserpos] != '"') {
+					if (jstr[args.parserpos] != '"') {
 						TError(parseerrormsg("no key string", args));
 					}
 					args.parserpos += 1;
 					args.columnnr += 1;
 					String key = parsestring(args);
 					parsewhitespace(args);
-					if (str[args.parserpos] != ':') {
+					if (jstr[args.parserpos] != ':') {
 						TError(parseerrormsg("missing \":\"", args));
 					}
 					args.parserpos += 1;
@@ -358,8 +414,8 @@ namespace bwct
 					auto* aarray = &std::get<AArray<JSON>>(data);
 #endif
 					(*aarray)[key].iparse(args);
-					if (str[args.parserpos] != ',') {
-						if (str[args.parserpos] != '}') {
+					if (jstr[args.parserpos] != ',') {
+						if (jstr[args.parserpos] != '}') {
 							TError(parseerrormsg("no closing '}'", args));
 						}
 						args.parserpos += 1;
@@ -407,7 +463,7 @@ namespace bwct
 				bool cont = true;
 				String val;
 				while (cont) {
-					uint8_t c = str[args.parserpos];
+					uint8_t c = jstr[args.parserpos];
 					switch(c) {
 					case '0':
 					case '1':
@@ -437,6 +493,10 @@ namespace bwct
 						cont = false;
 					}
 				}
+				if (val.length() == 0) {
+					// neither a number nor any other known token
+					TError(parseerrormsg("Unexpected character", args));
+				}
 				char *p_end;
 				std::strtod(val.c_str(), &p_end);
 				if (*p_end != 0) {
@@ -452,6 +512,7 @@ namespace bwct
 #endif
 			}
 		}
+		--args.depth;
 		parsewhitespace(args);
 	}
 
@@ -548,17 +609,9 @@ namespace bwct
 					uint8_t nibble;
 					ret += "\\u00";
 					nibble = tmp >> 4;
-					if (nibble > 9) {
-						ret.push_back('a' + nibble - 10);
-					} else {
-						ret.push_back('0' + nibble);
-					}
+					ret.push_back(bintonibble(nibble));
 					nibble = tmp & 0xf;
-					if (nibble > 9) {
-						ret.push_back('a' + nibble - 10);
-					} else {
-						ret.push_back('0' + nibble);
-					}
+					ret.push_back(bintonibble(nibble));
 				} else {
 					ret.push_back(tmp);
 				}
@@ -584,7 +637,7 @@ namespace bwct
 		String indent;
 		String indentx;
 		if (formated) {
-			for (int i; i < level; ++i) {
+			for (int i = 0; i < level; ++i) {
 				indent.push_back('\t');
 			}
 			indentx = indent;
@@ -822,6 +875,20 @@ namespace bwct
 	}
 
 	const JSON&
+	JSON::operator=(Frac rh)
+	{
+#ifdef WITH_VARIANT
+		data.emplace<(int)Type::number>(rh.str());
+#else
+		clear();
+		type = Type::number;
+		str = new String;
+		*str = rh.str();
+#endif
+		return *this;
+	}
+
+	const JSON&
 	JSON::operator=(const Array<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
@@ -917,8 +984,8 @@ namespace bwct
 	JSON::operator!=(const char* rh) const
 	{
 #ifdef WITH_VARIANT
-		cassertm(data.index() != (int)Type::string, rh);
-		return std::get<(int)Type::string>(data) == rh;
+		cassertm(data.index() == (int)Type::string, rh);
+		return std::get<(int)Type::string>(data) != rh;
 #else
 		cassertm(type == Type::string, rh);
 		return *str != rh;
@@ -929,8 +996,8 @@ namespace bwct
 	JSON::operator!=(const String& rh) const
 	{
 #ifdef WITH_VARIANT
-		cassertm(data.index() != (int)Type::string, rh.c_str());
-		return std::get<(int)Type::string>(data) == rh;
+		cassertm(data.index() == (int)Type::string, rh.c_str());
+		return std::get<(int)Type::string>(data) != rh;
 #else
 		cassertm(type == Type::string, rh.c_str());
 		return *str != rh;

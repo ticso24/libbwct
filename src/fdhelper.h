@@ -18,12 +18,13 @@ namespace bwct
 	class Stat;
 }
 
-	#include "tool.h"
-	#include "thread.h"
-	#include "bwct.h"
+#include "tool.h"
+#include "thread.h"
+#include "bwct.h"
 
 namespace bwct
 {
+
 	class Network;
 
 	class File : public Base {
@@ -45,6 +46,7 @@ namespace bwct
 		virtual int opened() const;
 		File();
 		File(const File& file);
+		File& operator=(const File& file);
 		File(const String& path, int flags = O_RDONLY);
 		File(int nfd);
 		~File();
@@ -67,6 +69,7 @@ namespace bwct
 		virtual String tinfo() const;
 		virtual void *mmap(size_t len, off_t offset, int prot);
 		virtual int munmap(void *addr, size_t len);
+		virtual ssize_t sendfile(File &infile);
 		static String realpath(String path);
 		static String abspath(String path);
 		void waitread();
@@ -131,12 +134,15 @@ namespace bwct
 		String name;
 		uint8_t type;
 		Dir();
-		Dir(const Dir& rhs);
+		// a DIR* can not be duplicated
+		Dir(const Dir& rhs) = delete;
+		Dir& operator=(const Dir& rhs) = delete;
 		~Dir();
 		void open(const String& ndir);
 		int read();
 		int opened();
 	};
+
 }
 
 #endif /* !_FDHELPER */

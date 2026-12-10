@@ -11,18 +11,25 @@
 
 #include "bwct.h"
 
+#if defined(__linux__)
+#include <sys/sendfile.h>
+#endif
+
 namespace bwct
 {
+
 	SArray<int> fdescs_to_close;
 
 	Network::Net::Net()
 	{
 		timeout = INFTIM;
+		canon = 0;
 		delayed_peerretrieve = false;
 	}
 
 	Network::Net::Net(int nfd)
 	{
+		// note: unlike File(int) this takes over nfd, it is not duplicated
 		fd = nfd;
 		cassert(opened());
 		timeout = INFTIM;
@@ -127,8 +134,17 @@ namespace bwct
 	void
 	Network::Net::connect_UDS (const String& path)
 	{
-		// XXX limit pathname!
+		if (path.length() > (SUNPATHLEN - 1)) {
+			throw Error(String("connecting ") + path + " too long");
+		}
+		// do not leak a previous connection
+		if (opened()) {
+			close();
+		}
 		fd = socket(AF_UNIX, SOCK_STREAM, 0);
+		if (fd < 0) {
+			throw Error(String("connecting ") + path + " failed to get socket: " + get_strerror(errno));
+		}
 		int val;
 		val = SOCKSBUF;
 		setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &val, sizeof(val));
@@ -151,6 +167,14 @@ namespace bwct
 	Network::Net::connect_tcp(const Array<String>& names, const String& port, int ms_timeout, int family)
 	{
 		bool connected = false;
+		// reason of the last failed attempt for the error message,
+		// errno is overwritten by close() and does not carry SO_ERROR
+		int lasterr = ENOTCONN;
+
+		// do not leak a previous connection
+		if (opened()) {
+			close();
+		}
 
 		for (int i = 0; i <= names.max && !connected; i++) {
 			struct addrinfo *info;
@@ -171,6 +195,7 @@ namespace bwct
 			infosave = info;
 			if (res != 0) {
 				syslog(LOG_NOTICE, "getaddrinfo failed for %s: %s", names[i].c_str(), gai_strerror(res));
+				lasterr = EHOSTUNREACH;
 			} else {
 				do {
 					fd = socket(info->ai_family, info->ai_socktype, info->ai_protocol);
@@ -209,15 +234,18 @@ namespace bwct
 							if (res == 0 && errval == 0) {
 								connected = true;
 							} else {
+								lasterr = (res == 0) ? errval : errno;
 								close();
 							}
 						} else {
 							// we have a timeout or other connection problem
 							// close socket and try next resource
+							lasterr = (res == 0) ? ETIMEDOUT : errno;
 							close();
 						}
 					} else {
 						// likely a local connection refused
+						lasterr = errno;
 						close();
 					}
 				} while (!connected && (info = info->ai_next) != NULL);
@@ -235,66 +263,20 @@ namespace bwct
 		}
 		if (!connected) {
 			throw Error(String("connecting [") + S.join(names, ", ") + "]:" +
-			    port + " failed: " + get_strerror(errno));
+			    port + " failed: " + get_strerror(lasterr));
 		}
 	}
 
 	void
 	Network::Net::connect_tcp(const String& name, const String& port, int family)
 	{
-		struct addrinfo *info;
-		struct addrinfo *infosave;
-		struct addrinfo hints;
-		const char *cname;
-		const char *cport;
-		int res;
-		int val;
-
-		cname = (name.length() == 0) ? NULL : name.c_str();
-		cport = (port.length() == 0) ? NULL : port.c_str();
-		bzero(&hints, sizeof(hints));
-		hints.ai_flags = AI_CANONNAME;
-		hints.ai_socktype = SOCK_STREAM;
-		hints.ai_family = family;
-		res = getaddrinfo(cname, cport, &hints, &info);
-		infosave = info;
-		if (res) {
-			syslog(LOG_NOTICE, "getaddrinfo failed for %s: %s",
-			name.c_str(), gai_strerror(res));
-			throw Error(String("getaddrinfo [") + name + "]:" +
-			    port + " failed");
-		}
-		do {
-			fd = socket(info->ai_family, info->ai_socktype, info->ai_protocol);
-			if (!opened()) {
-				freeaddrinfo(infosave);
-				throw Error("failed to get socket");
-			}
-			val = SOCKSBUF;
-			setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &val, sizeof(val));
-			val = SOCKSBUF;
-			setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &val, sizeof(val));
-			res = connect(fd, info->ai_addr, info->ai_addrlen);
-			if (res == 0) {
-				nonblocking(1);
-				break;
-			} else {
-				close();
-			}
-		} while ((info = info->ai_next) != NULL);
-		if (res != 0) {
-			freeaddrinfo(infosave);
-			throw Error(String("connecting [") + name + "]:" +
-			    port + " failed: " + get_strerror(errno));
-		}
-		peeraddr = "";
-		if (info->ai_canonname != NULL) {
-			peername = info->ai_canonname;
-		} else {
-			peername = name;
-		}
-		peerport = port;
-		freeaddrinfo(infosave);
+		// non-blocking connect with the timeout of this connection
+		// (settimeout(), INFTIM by default as before), a blocking connect()
+		// could hang for minutes
+		// call our own implementation, not a virtual override
+		Array<String> names;
+		names[0] = name;
+		Network::Net::connect_tcp(names, port, timeout, family);
 	}
 
 	int
@@ -304,13 +286,12 @@ namespace bwct
 		struct addrinfo *addr0;
 		struct addrinfo hints;
 		int res;
-		std::unique_ptr<char> port(new char[NI_MAXHOST]);
-		std::unique_ptr<char> ip(new char[NI_MAXHOST]);
-		std::unique_ptr<char> name(new char[NI_MAXHOST]);
+		std::unique_ptr<char[]> port(new char[NI_MAXHOST]);
+		std::unique_ptr<char[]> ip(new char[NI_MAXHOST]);
+		std::unique_ptr<char[]> name(new char[NI_MAXHOST]);
 		int ret;
 		socklen_t addrlen;
 
-		check();
 		cassert(opened());
 
 		addr0 = NULL;
@@ -319,7 +300,7 @@ namespace bwct
 		strcpy(ip.get(), "unresolved");
 		strcpy(name.get(), "unresolved");
 
-		std::unique_ptr<char> addrdt(new char[SOCK_MAXADDRLEN]);
+		std::unique_ptr<char[]> addrdt(new char[SOCK_MAXADDRLEN]);
 		struct sockaddr *addr = (struct sockaddr*)addrdt.get();
 		addrlen = SOCK_MAXADDRLEN;
 		res = ::getsockname(fd, addr, &addrlen);
@@ -342,13 +323,13 @@ namespace bwct
 		/* get the reversemapping and portname for the client */
 		res = getnameinfo(addr, addrlen, name.get(), NI_MAXHOST, NULL, 0, 0);
 		if (res != 0) {
-			name.get()[0] = '\n';
+			name.get()[0] = '\0';
 		}
 		res = getnameinfo(addr, addrlen, ip.get(), NI_MAXHOST, port.get(),
 		    NI_MAXHOST, NI_NUMERICHOST | NI_NUMERICSERV);
 		if (res != 0) {
-			ip.get()[0] = '\n';
-			port.get()[0] = '\n';
+			ip.get()[0] = '\0';
+			port.get()[0] = '\0';
 		}
 
 		/* now check the results with the forwardmapping */
@@ -367,7 +348,7 @@ namespace bwct
 			if (addrn->ai_family == AF_INET) {
 				res = memcmp(
 				    &((struct sockaddr_in*)addrn->ai_addr)->sin_addr,
-				    &((struct sockaddr_in*)&addr)->sin_addr,
+				    &((struct sockaddr_in*)addr)->sin_addr,
 				    sizeof(struct in_addr));
 				if (res == 0) {
 					goto ok;
@@ -395,6 +376,135 @@ namespace bwct
 		return ret;
 	}
 
+	// copies infd from offset to EOF with pread()/write()
+	// used on systems without a known sendfile() and when the kernel refuses
+	// sendfile() for these descriptors (e.g. infd is not a regular file)
+	// returns the new offset
+	static off_t
+	sendfile_fallback(Network::Net& out, int infd, off_t offset)
+	{
+		constexpr size_t bufsize = 64 * 1024;
+		std::unique_ptr<char[]> buf(new char[bufsize]);
+		bool seekable = true;
+		for (;;) {
+			ssize_t len;
+			if (seekable) {
+				// pread(): the file position of infd stays untouched, as with sendfile()
+				len = ::pread(infd, buf.get(), bufsize, offset);
+				if (len < 0 && errno == ESPIPE) {
+					// pipe or socket: read the stream from where it is
+					seekable = false;
+					continue;
+				}
+			} else {
+				len = ::read(infd, buf.get(), bufsize);
+			}
+			if (len < 0) {
+				if (errno == EINTR) {
+					continue;
+				}
+				throw Error(String("sendfile: read failed: ") + get_strerror(errno));
+			}
+			if (len == 0) {
+				break;
+			}
+			if (out.write(buf.get(), len) != len) {
+				throw Error(String("sendfile: write failed: ") + get_strerror(errno));
+			}
+			offset += len;
+		}
+		return offset;
+	}
+
+	// sends infile from its start up to EOF and returns the number of bytes sent
+	// the file position of infile is neither used nor changed
+	// the system calls differ: FreeBSD/DragonFly and macOS send up to EOF in one
+	// call, Linux needs a count and is called in a loop, all other systems
+	// use sendfile_fallback()
+	ssize_t
+	Network::Net::sendfile(File &infile)
+	{
+		off_t offset = 0;
+		bool fallback = false;
+		int res = 0;
+		int safeerrno = 0;
+
+		nonblocking(0);
+		try {
+#if defined(__FreeBSD__) || defined(__DragonFly__)
+			// int sendfile(int fd, int s, off_t offset, size_t nbytes,
+			//     struct sf_hdtr *hdtr, off_t *sbytes, int flags);
+			// nbytes 0: up to EOF, sbytes is valid on errors too
+			do {
+				off_t sbytes = 0;
+				res = ::sendfile(infile.fd, fd, offset, 0, NULL, &sbytes, 0);
+				offset += sbytes;
+				if (res < 0 && errno == EAGAIN) {
+					waitwrite();
+				}
+			} while (res < 0 && (errno == EAGAIN || errno == EINTR));
+#elif defined(__APPLE__)
+			// int sendfile(int fd, int s, off_t offset, off_t *len,
+			//     struct sf_hdtr *hdtr, int flags);
+			// *len 0: up to EOF, returns the bytes sent in *len (on errors too)
+			do {
+				off_t len = 0;
+				res = ::sendfile(infile.fd, fd, offset, &len, NULL, 0);
+				offset += len;
+				if (res < 0 && errno == EAGAIN) {
+					waitwrite();
+				}
+			} while (res < 0 && (errno == EAGAIN || errno == EINTR));
+#elif defined(__linux__)
+			// ssize_t sendfile(int out_fd, int in_fd, off_t *offset, size_t count);
+			// advances offset, sends at most 0x7ffff000 bytes per call, 0 at EOF
+			for (;;) {
+				ssize_t sent = ::sendfile(fd, infile.fd, &offset, 0x7ffff000);
+				if (sent > 0) {
+					continue;
+				}
+				if (sent == 0) {
+					res = 0;
+					break;
+				}
+				if (errno == EINTR) {
+					continue;
+				}
+				if (errno == EAGAIN) {
+					waitwrite();
+					continue;
+				}
+				res = -1;
+				break;
+			}
+#else
+			// no known sendfile() on this system
+			fallback = true;
+#endif
+			if (res < 0) {
+				safeerrno = errno;
+				// sendfile() does not support these descriptors (e.g. infile is
+				// a pipe or the connection is not a socket): copy the rest by hand
+				if (safeerrno == EINVAL || safeerrno == ENOSYS || safeerrno == EOPNOTSUPP ||
+				    safeerrno == ENOTSOCK || safeerrno == ESPIPE) {
+					fallback = true;
+					res = 0;
+				}
+			}
+			if (fallback) {
+				offset = sendfile_fallback(*this, infile.fd, offset);
+			}
+		} catch (...) {
+			nonblocking(1);
+			throw;
+		}
+		nonblocking(1);
+		if (res < 0) {
+			throw Error(String("sendfile: ") + get_strerror(safeerrno));
+		}
+		return (ssize_t)offset;
+	}
+
 	void
 	Network::Net::mywaitread()
 	{
@@ -406,7 +516,10 @@ namespace bwct
 		pfd.events = POLLIN;
 		do {
 			res = poll(&pfd, 1, timeout);
-		} while (res == -1);
+		} while ((res == -1) && (errno == EAGAIN || errno == EINTR));
+		if (res == -1) {
+			throw Error(S + "read " + get_strerror(errno));
+		}
 		if (res == 0) {
 			throw Error("read timeout", false);
 		}
@@ -433,7 +546,10 @@ namespace bwct
 		pfd.events = POLLOUT;
 		do {
 			res = poll(&pfd, 1, timeout);
-		} while (res == -1);
+		} while ((res == -1) && (errno == EAGAIN || errno == EINTR));
+		if (res == -1) {
+			throw Error(S + "write " + get_strerror(errno));
+		}
 		if (res == 0) {
 			throw Error("write timeout");
 		}
@@ -463,7 +579,7 @@ namespace bwct
 
 	Network::Listen::~Listen()
 	{
-		for (int i = 0; i < lfds.max; i++) {
+		for (int i = 0; i <= lfds.max; i++) {
 			for (int j = 0; j <= fdescs_to_close.max; j++) {
 				if (fdescs_to_close[j] == lfds[i]) {
 					fdescs_to_close.erase(j);
@@ -490,8 +606,19 @@ namespace bwct
 	Network::Listen::loop()
 	{
 		// TODO: use kevent
+		// note: fork() in a multithreaded process only duplicates the calling thread,
+		// newtask()/newcon() in the child must not depend on locks held by other threads
 		cassert (lfds.max >= 0);
+		// our own children, reaped by pid: waitpid(-1) would steal children of
+		// other code in this process (e.g. call_external())
+		SArray<pid_t> children;
 		for (;;) {
+			for (int i = children.max; i >= 0; i--) {
+				if (waitpid(children[i], NULL, WNOHANG) != 0) {
+					// exited (or no longer our child)
+					children.erase(i);
+				}
+			}
 			std::unique_ptr<struct pollfd[]> pfd(new struct pollfd[lfds.max + 1]);
 			int res;
 			for (int i = 0; i <= lfds.max; i++) {
@@ -500,15 +627,23 @@ namespace bwct
 				pfd[i].events = POLLIN;
 			}
 			do {
-				res = poll(pfd.get(), lfds.max + 1, INFTIM);
-			} while (res < 0);
+				// wake up regularly to reap children
+				res = poll(pfd.get(), lfds.max + 1, (children.max >= 0) ? 1000 : INFTIM);
+			} while ((res == -1) && (errno == EAGAIN || errno == EINTR));
+			if (res == -1) {
+				throw Error(S + "select " + get_strerror(errno));
+			}
 			for (int i = 0; i <= lfds.max; i++) {
 				if (pfd[i].revents) {
 					int clientfd = accept(lfds[i], NULL, NULL);
 					if (clientfd < 0) {
-						if (errno == EINTR || errno == EAGAIN) {
+						if (errno == EINTR || errno == EAGAIN || errno == ECONNABORTED) {
 							continue;
 						}
+						// e.g. EMFILE/ENFILE/ENOBUFS: the connection stays pending,
+						// slow down instead of spinning at 100% CPU
+						syslog(LOG_ERR, "accept failed: %s", strerror(errno));
+						usleep(100000);
 					} else {
 						pid_t child = fork();
 						if (child == 0) {
@@ -532,7 +667,9 @@ namespace bwct
 						}
 						close (clientfd);
 						if (child != -1) {
-							/// TODO bookkeeping
+							children << child;
+						} else {
+							syslog(LOG_ERR, "fork failed: %s", strerror(errno));
 						}
 					}
 				}
@@ -554,20 +691,33 @@ namespace bwct
 		int lfd;
 		int val;
 
-		// XXX limit pathname!
-		// XXX failed exception?!
+		if (path.length() > (SUNPATHLEN - 1)) {
+			throw Error(String("connecting ") + path + " too long");
+		}
 		cassert(path != "");
 		unlink(path.c_str());
 		bzero(&aun, sizeof(aun));
 		aun.sun_family = AF_UNIX;
 		strcpy(aun.sun_path, path.c_str());
 		lfd = socket(AF_UNIX, SOCK_STREAM, 0);
+		if (lfd < 0) {
+			throw Error(S + "socket for " + path + " failed: " + get_strerror(errno));
+		}
 		val = SOCKSBUF;
 		setsockopt(lfd, SOL_SOCKET, SO_RCVBUF, &val, sizeof(val));
 		val = SOCKSBUF;
 		setsockopt(lfd, SOL_SOCKET, SO_SNDBUF, &val, sizeof(val));
-		bind(lfd, (struct sockaddr*)&aun, sizeof(aun));
-		listen(lfd, queuelen);
+		// bind() and listen() only once: a second bind() on a bound socket fails with EINVAL
+		if (bind(lfd, (struct sockaddr*)&aun, sizeof(aun)) != 0) {
+			int e = errno;
+			::close(lfd);
+			throw Error(S + "bind for " + path + " failed: " + get_strerror(e));
+		}
+		if (listen(lfd, queuelen) != 0) {
+			int e = errno;
+			::close(lfd);
+			throw Error(S + "listen for " + path + " failed: " + get_strerror(e));
+		}
 		val = fcntl(lfd, F_GETFL, 0);
 		fcntl(lfd, F_SETFL, val | O_NONBLOCK);
 		chmod(path.c_str(), flags);
@@ -587,7 +737,6 @@ namespace bwct
 		const char *cname;
 		const char *cport;
 
-		// XXX failed exception?!
 		bzero(&hints, sizeof(hints));
 		hints.ai_flags = AI_PASSIVE;
 		hints.ai_socktype = SOCK_STREAM;
@@ -597,12 +746,23 @@ namespace bwct
 		res = getaddrinfo(cname, cport, &hints, &info);
 		if (res) {
 			syslog(LOG_EMERG, "getaddrinfo failed: %s", gai_strerror(res));
-			cassert(0);
+			throw Error(S + "getaddrinfo for " + name + " " + port + " failed: " + gai_strerror(res));
 		}
 		infosave = info;
+		// do not leak the addrinfo list or the current socket on errors
+		auto fail = [&](const String& what) {
+			int err = errno;
+			::close(lfd);
+			freeaddrinfo(infosave);
+			throw Error(S + what + " for " + name + " " + port + " failed: " + get_strerror(err));
+		};
 		do {
 			lfd = socket(info->ai_family, info->ai_socktype, info->ai_protocol);
-			cassert(lfd >= 0);
+			if (lfd < 0) {
+				int err = errno;
+				freeaddrinfo(infosave);
+				throw Error(S + "socket for " + name + " " + port + " failed: " + get_strerror(err));
+			}
 			cox(lfd);
 			val = 1;
 			setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &val,
@@ -613,8 +773,12 @@ namespace bwct
 			val = SOCKSBUF;
 			setsockopt(lfd, SOL_SOCKET, SO_SNDBUF, &val,
 			sizeof(val));
-			bind(lfd, info->ai_addr, info->ai_addrlen);
-			listen(lfd, queuelen);
+			if (bind(lfd, info->ai_addr, info->ai_addrlen) != 0) {
+				fail("bind");
+			}
+			if (listen(lfd, queuelen) != 0) {
+				fail("listen");
+			}
 			val = fcntl(lfd, F_GETFL, 0);
 			fcntl(lfd, F_SETFL, val | O_NONBLOCK);
 			addfd(lfd);
@@ -648,5 +812,63 @@ namespace bwct
 	{
 		return new Net(clientfd);
 	}
+
 }
 
+#include <resolv.h>
+
+namespace bwct {
+	Array<String>
+	find_MX(const String& name) {
+		Array<String> results;
+
+		// NS_PACKETSZ (512) is too small for EDNS/TCP answers
+		std::unique_ptr<unsigned char[]> responsebuf(new unsigned char[NS_MAXMSG]);
+		unsigned char* response = responsebuf.get();
+		ns_msg handle;
+		ns_rr rr;
+		int ns_index, len;
+		char dispbuf[4096];
+
+		// res_search() uses the global _res and is not thread safe
+		struct __res_state rstate;
+		bzero(&rstate, sizeof(rstate));
+		if (res_ninit(&rstate) != 0) {
+			throw Error("res_ninit failed");
+		}
+		len = res_nsearch(&rstate, name.c_str(), C_IN, T_MX, response, NS_MAXMSG);
+		res_nclose(&rstate);
+		if (len < 0) {
+			throw Error("res_search failed");
+		}
+		// a truncated answer reports its full length
+		if (len > NS_MAXMSG) {
+			len = NS_MAXMSG;
+		}
+
+		if (ns_initparse(response, len, &handle) < 0) {
+			throw Error("ns_init_parse failed");
+		}
+
+		len = ns_msg_count(handle, ns_s_an);
+
+		for (ns_index = 0; ns_index < len; ns_index++) {
+			if (ns_parserr(&handle, ns_s_an, ns_index, &rr)) {
+				continue;
+			}
+			ns_sprintrr (&handle, &rr, NULL, NULL, dispbuf, sizeof (dispbuf));
+			if (ns_rr_class(rr) == ns_c_in && ns_rr_type(rr) == ns_t_mx) {
+				char mxname[MAXDNAME];
+				if (dn_expand(ns_msg_base(handle), ns_msg_base(handle) + ns_msg_size(handle),
+				    ns_rr_rdata(rr) + NS_INT16SZ, mxname, sizeof(mxname)) < 0) {
+					// broken record, mxname is not valid
+					continue;
+				}
+				results[results.max + 1] = mxname;
+			}
+		}
+
+		return results;
+	}
+
+}

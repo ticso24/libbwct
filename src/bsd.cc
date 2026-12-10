@@ -76,3 +76,36 @@ daemon(int nochdir, int noclose) {
 	return (0);
 }
 #endif
+
+#ifndef HAVE_CLOSEFROM
+// replacement for systems without closefrom() (e.g. macOS, glibc < 2.34)
+void
+closefrom(int lowfd)
+{
+	long maxfd = sysconf(_SC_OPEN_MAX);
+	if (maxfd < 0 || maxfd > 65536) {
+		maxfd = 65536;
+	}
+	for (int fd = lowfd; fd < maxfd; fd++) {
+		(void)close(fd);
+	}
+}
+#endif
+
+#ifndef HAVE_ARC4RANDOM_BUF
+// replacement for systems without arc4random_buf() (e.g. glibc < 2.36)
+// getentropy() returns at most 256 bytes per call
+void
+arc4random_buf(void *buf, size_t nbytes)
+{
+	char *p = (char *)buf;
+	while (nbytes > 0) {
+		size_t n = (nbytes > 256) ? 256 : nbytes;
+		if (getentropy(p, n) != 0) {
+			abort();
+		}
+		p += n;
+		nbytes -= n;
+	}
+}
+#endif

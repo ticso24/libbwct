@@ -13,6 +13,7 @@
 
 namespace bwct
 {
+
 	Cmpfile::Cmpfile()
 	{
 		comp = 0;
@@ -65,6 +66,16 @@ namespace bwct
 		return nwritten;
 	}
 
+	static constexpr size_t CMPBUFSIZE = 65536;
+
+	/*
+	 * Modes (see the checks in microread()/microwrite()):
+	 *   read  path: comp && !iscomp  read plain file, deliver compressed data
+	 *               !comp && iscomp  read compressed file, deliver plain data
+	 *   write path: comp && iscomp   compress data, write compressed file
+	 *               !comp && !iscomp decompress data, write plain file
+	 */
+
 #ifdef HAVE_LIBZ
 	Zfile::Zfile()
 	{
@@ -72,59 +83,88 @@ namespace bwct
 
 	Zfile::~Zfile()
 	{
-		if (opened()) {
+		// NOTE: no implicit flush here, a compressing writer must call close()
+		zend();
+	}
+
+	void
+	Zfile::zend() noexcept
+	{
+		if (zinit) {
 			if (comp) {
 				deflateEnd(&zs);
 			} else {
 				inflateEnd(&zs);
 			}
+			zinit = false;
 		}
+	}
+
+	void
+	Zfile::zfinish()
+	{
+		// flush the remaining compressed data of a compressing writer
+		zs.next_in = NULL;
+		zs.avail_in = 0;
+		int err;
+		do {
+			zs.next_out = (Bytef*)outbuf.get();
+			zs.avail_out = CMPBUFSIZE;
+			err = deflate(&zs, Z_FINISH);
+			if (err != Z_OK && err != Z_STREAM_END && err != Z_BUF_ERROR)
+				throw Error("Compress error");
+			char *ptr = outbuf.get();
+			size_t nleft = CMPBUFSIZE - zs.avail_out;
+			while (nleft > 0) {
+				ssize_t nwritten;
+				if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
+					if (errno != EAGAIN && errno != EINTR)
+						throw Error("zflush failed");
+					nwritten = 0;
+					File::waitwrite();
+				}
+				nleft -= nwritten;
+				ptr += nwritten;
+			}
+		} while (err != Z_STREAM_END);
+		streamend = true;
 	}
 
 	void
 	Zfile::close()
 	{
-		if (opened()) {
-			if (comp) {
-				int err;
-				err = deflate(&zs, Z_FINISH);
-				if (err != Z_OK)
-					throw Error("Compress error");
-				char *ptr = outbuf.get();
-				size_t nleft = 65536 - zs.avail_out;
-				while (nleft > 0) {
-					ssize_t nwritten;
-					if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
-						if (errno != EAGAIN && errno != EINTR)
-							throw Error("zflush failed");
-						nwritten = 0;
-						File::waitwrite();
-					}
-					nleft -= nwritten;
-					ptr += nwritten;
-				}
-				deflateEnd(&zs);
-			} else {
-				inflateEnd(&zs);
+		if (opened() && zinit && comp && iscomp && !streamend) {
+			try {
+				zfinish();
+			} catch (...) {
+				zend();
+				File::close();
+				throw;
 			}
 		}
-		File::close();
+		zend();
+		if (opened()) {
+			File::close();
+		}
 	}
 
 	void
 	Zfile::cmpinit(int comp, int iscomp)
 	{
-		inbuf.reset(new char[65536]);
-		outbuf.reset(new char[65536]);
-		outptr = outbuf.get();
+		zend();
+		inbuf.reset(new char[CMPBUFSIZE]);
+		outbuf.reset(new char[CMPBUFSIZE]);
+		bzero(&zs, sizeof(zs));
 		zs.zalloc = NULL;
 		zs.zfree = NULL;
 		zs.opaque = NULL;
-		zs.next_in = 0;
+		zs.next_in = NULL;
 		zs.avail_in = 0;
 		outptr = outbuf.get();
 		zs.next_out = (Bytef*)outbuf.get();
-		zs.avail_out = 65536;
+		zs.avail_out = CMPBUFSIZE;
+		streamend = false;
+		inputeof = false;
 		this->comp = comp;
 		this->iscomp = iscomp;
 		int err;
@@ -137,6 +177,7 @@ namespace bwct
 			if (err != Z_OK)
 				throw Error("inflateInit error");
 		}
+		zinit = true;
 	}
 
 	ssize_t
@@ -147,56 +188,54 @@ namespace bwct
 		if (!comp && !iscomp)
 			throw Error("decompressread uncompressed file");
 		for (;;) {
-			if ((char*)zs.next_out != outbuf.get()) {
+			// deliver pending output first
+			if (outptr < (char*)zs.next_out) {
 				size_t len = MIN(n, (size_t)((char*)zs.next_out - outptr));
 				bcopy(outptr, vptr, len);
 				outptr += len;
 				return len;
 			}
-			while (zs.avail_in == 0) {
-				ssize_t res = File::microread(inbuf.get(), 65536);
+			if (streamend) {
+				return 0;
+			}
+			// all output consumed, reuse the buffer
+			outptr = outbuf.get();
+			zs.next_out = (Bytef*)outbuf.get();
+			zs.avail_out = CMPBUFSIZE;
+			if (zs.avail_in == 0 && !inputeof) {
+				ssize_t res = File::microread(inbuf.get(), CMPBUFSIZE);
 				if (res < 0) {
 					if (errno != EAGAIN && errno != EINTR)
 						return res;
-					res = 0;
 					File::waitread();
-				} else
-					if (res == 0) {
-						if (comp) {
-							int err;
-							err = deflate(&zs, Z_FINISH);
-							if (err != Z_OK)
-								throw Error("Compress error");
-							if (zs.avail_out == 0) {
-								outptr = outbuf.get();
-								zs.next_out = (Bytef*)outbuf.get();
-								zs.avail_out = 65536;
-							}
-							if ((char*)zs.next_out != outbuf.get()) {
-								size_t len = MIN(n, (size_t)((char*)zs.next_out - outptr));
-								bcopy(outptr, vptr, len);
-								outptr += len;
-								return len;
-							}
-						}
-						return res;
-					}
-				zs.avail_in = res;
-			}
-			if (zs.avail_out == 0) {
-				outptr = outbuf.get();
-				zs.next_out = (Bytef*)outbuf.get();
-				zs.avail_out = 65536;
+					continue;
+				}
+				if (res == 0) {
+					inputeof = true;
+				} else {
+					zs.next_in = (Bytef*)inbuf.get();
+					zs.avail_in = res;
+				}
 			}
 			int err;
 			if (comp) {
-				err = deflate(&zs, Z_NO_FLUSH);
-				if (err != Z_OK)
+				err = deflate(&zs, inputeof ? Z_FINISH : Z_NO_FLUSH);
+				if (err == Z_STREAM_END) {
+					streamend = true;
+				} else if (err != Z_OK && err != Z_BUF_ERROR) {
 					throw Error("deflate error");
+				}
 			} else {
 				err = inflate(&zs, Z_NO_FLUSH);
-				if (err != Z_OK)
+				if (err == Z_STREAM_END) {
+					streamend = true;
+				} else if (err != Z_OK && err != Z_BUF_ERROR) {
 					throw Error("inflate error");
+				}
+				if (!streamend && inputeof && zs.avail_in == 0 &&
+				    (char*)zs.next_out == outbuf.get()) {
+					throw Error("unexpected end of compressed data");
+				}
 			}
 		}
 		/* NOT REACHED */
@@ -210,45 +249,54 @@ namespace bwct
 			throw Error("compresswrite uncompressed file");
 		if (!comp && iscomp)
 			throw Error("decompresswrite compressed file");
-		size_t len = MIN(n, 65536);
-		bcopy(vptr, inbuf.get(), len);
-		zs.next_in = (Bytef*)vptr;
-		zs.avail_in = len;
-		do {
-			outptr = outbuf.get();
-			zs.next_out = (Bytef*)outbuf.get();
-			zs.avail_out = 65536;
-			int err;
-			if (comp) {
-				err = deflate(&zs, Z_NO_FLUSH);
-				if (err != Z_OK)
-					throw Error("deflate error");
-			} else {
-				err = inflate(&zs, Z_NO_FLUSH);
-				if (err != Z_OK)
-					throw Error("inflate error");
-			}
-			char *ptr = outbuf.get();
-			size_t nleft = 65536 - zs.avail_out;
-			while (nleft > 0) {
-				ssize_t nwritten;
-				if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
-					if (errno != EAGAIN && errno != EINTR)
-						return(nwritten);
-					nwritten = 0;
-					File::waitwrite();
+		const char *in = (const char*)vptr;
+		size_t done = 0;
+		while (done < n && !streamend) {
+			// z_stream counters are uInt, so feed big buffers in chunks
+			uInt chunk = (uInt)MIN(n - done, (size_t)1024 * 1024 * 1024);
+			zs.next_in = (Bytef*)(in + done);
+			zs.avail_in = chunk;
+			do {
+				outptr = outbuf.get();
+				zs.next_out = (Bytef*)outbuf.get();
+				zs.avail_out = CMPBUFSIZE;
+				int err;
+				if (comp) {
+					err = deflate(&zs, Z_NO_FLUSH);
+					if (err != Z_OK && err != Z_BUF_ERROR)
+						throw Error("deflate error");
+				} else {
+					err = inflate(&zs, Z_NO_FLUSH);
+					if (err == Z_STREAM_END) {
+						streamend = true;
+					} else if (err != Z_OK && err != Z_BUF_ERROR) {
+						throw Error("inflate error");
+					}
 				}
-				nleft -= nwritten;
-				ptr += nwritten;
-			}
-		} while (zs.avail_out == 0);
+				char *ptr = outbuf.get();
+				size_t nleft = CMPBUFSIZE - zs.avail_out;
+				while (nleft > 0) {
+					ssize_t nwritten;
+					if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
+						if (errno != EAGAIN && errno != EINTR)
+							return(nwritten);
+						nwritten = 0;
+						File::waitwrite();
+					}
+					nleft -= nwritten;
+					ptr += nwritten;
+				}
+			} while (zs.avail_out == 0 && !streamend);
+			done += chunk - zs.avail_in;
+		}
+		// data after the end of a compressed stream is ignored
 		return n;
 	}
 
 	void
 	Zfile::mywaitread()
 	{
-		if ((char*)zs.next_out != outbuf.get()) {
+		if (outptr < (char*)zs.next_out) {
 			return;
 		}
 		File::mywaitread();
@@ -269,59 +317,88 @@ namespace bwct
 
 	BZ2file::~BZ2file()
 	{
-		if (opened()) {
+		// NOTE: no implicit flush here, a compressing writer must call close()
+		zend();
+	}
+
+	void
+	BZ2file::zend() noexcept
+	{
+		if (zinit) {
 			if (comp) {
 				BZ2_bzCompressEnd(&zs);
 			} else {
 				BZ2_bzDecompressEnd(&zs);
 			}
+			zinit = false;
 		}
+	}
+
+	void
+	BZ2file::zfinish()
+	{
+		// flush the remaining compressed data of a compressing writer
+		zs.next_in = NULL;
+		zs.avail_in = 0;
+		int err;
+		do {
+			zs.next_out = outbuf.get();
+			zs.avail_out = CMPBUFSIZE;
+			err = BZ2_bzCompress(&zs, BZ_FINISH);
+			if (err != BZ_FINISH_OK && err != BZ_STREAM_END)
+				throw Error("Compress error");
+			char *ptr = outbuf.get();
+			size_t nleft = CMPBUFSIZE - zs.avail_out;
+			while (nleft > 0) {
+				ssize_t nwritten;
+				if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
+					if (errno != EAGAIN && errno != EINTR)
+						throw Error("bzflush failed");
+					nwritten = 0;
+					File::waitwrite();
+				}
+				nleft -= nwritten;
+				ptr += nwritten;
+			}
+		} while (err != BZ_STREAM_END);
+		streamend = true;
 	}
 
 	void
 	BZ2file::close()
 	{
-		if (opened()) {
-			if (comp) {
-				int err;
-				err = BZ2_bzCompress(&zs, BZ_FINISH);
-				if (err != BZ_OK)
-					throw Error("Compress error");
-				char *ptr = outbuf.get();
-				size_t nleft = 65536 - zs.avail_out;
-				while (nleft > 0) {
-					ssize_t nwritten;
-					if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
-						if (errno != EAGAIN && errno != EINTR)
-							throw Error("bzflush failed");
-						nwritten = 0;
-						File::waitwrite();
-					}
-					nleft -= nwritten;
-					ptr += nwritten;
-				}
-				BZ2_bzCompressEnd(&zs);
-			} else {
-				BZ2_bzDecompressEnd(&zs);
+		if (opened() && zinit && comp && iscomp && !streamend) {
+			try {
+				zfinish();
+			} catch (...) {
+				zend();
+				File::close();
+				throw;
 			}
 		}
-		File::close();
+		zend();
+		if (opened()) {
+			File::close();
+		}
 	}
 
 	void
 	BZ2file::cmpinit(int comp, int iscomp)
 	{
-		inbuf.reset(new char[65536]);
-		outbuf.reset(new char[65536]);
-		outptr = outbuf.get();
+		zend();
+		inbuf.reset(new char[CMPBUFSIZE]);
+		outbuf.reset(new char[CMPBUFSIZE]);
+		bzero(&zs, sizeof(zs));
 		zs.bzalloc = NULL;
 		zs.bzfree = NULL;
 		zs.opaque = NULL;
-		zs.next_in = 0;
+		zs.next_in = NULL;
 		zs.avail_in = 0;
 		outptr = outbuf.get();
 		zs.next_out = outbuf.get();
-		zs.avail_out = 65536;
+		zs.avail_out = CMPBUFSIZE;
+		streamend = false;
+		inputeof = false;
 		this->comp = comp;
 		this->iscomp = iscomp;
 		int err;
@@ -334,6 +411,7 @@ namespace bwct
 			if (err != BZ_OK)
 				throw Error("BZ2_bzDecompressInit error");
 		}
+		zinit = true;
 	}
 
 	ssize_t
@@ -344,57 +422,54 @@ namespace bwct
 		if (!comp && !iscomp)
 			throw Error("decompressread uncompressed file");
 		for (;;) {
-			if ((char*)zs.next_out != outbuf.get()) {
-				size_t len = MIN(n, (size_t)((char*)zs.next_out - outptr));
+			// deliver pending output first
+			if (outptr < zs.next_out) {
+				size_t len = MIN(n, (size_t)(zs.next_out - outptr));
 				bcopy(outptr, vptr, len);
 				outptr += len;
 				return len;
 			}
-			while (zs.avail_in == 0) {
-				ssize_t res;
-				res = File::microread(inbuf.get(), 65536);
+			if (streamend) {
+				return 0;
+			}
+			// all output consumed, reuse the buffer
+			outptr = outbuf.get();
+			zs.next_out = outbuf.get();
+			zs.avail_out = CMPBUFSIZE;
+			if (zs.avail_in == 0 && !inputeof) {
+				ssize_t res = File::microread(inbuf.get(), CMPBUFSIZE);
 				if (res < 0) {
 					if (errno != EAGAIN && errno != EINTR)
 						return res;
-					res = 0;
 					File::waitread();
-				} else
-					if (res == 0) {
-						if (comp) {
-							int err;
-							err = BZ2_bzCompress(&zs, BZ_FINISH);
-								if (err != BZ_OK)
-									throw Error("Compress error");
-							if (zs.avail_out == 0) {
-								outptr = outbuf.get();
-								zs.next_out = outbuf.get();
-								zs.avail_out = 65536;
-							}
-							if ((char*)zs.next_out != outbuf.get()) {
-								size_t len = MIN(n, (size_t)((char*)zs.next_out - outptr));
-								bcopy(outptr, vptr, len);
-								outptr += len;
-								return len;
-							}
-							return res;
-						}
-					}
-				zs.avail_in = res;
-			}
-			if (zs.avail_out == 0) {
-				outptr = outbuf.get();
-				zs.next_out = outbuf.get();
-				zs.avail_out = 65536;
+					continue;
+				}
+				if (res == 0) {
+					inputeof = true;
+				} else {
+					zs.next_in = inbuf.get();
+					zs.avail_in = res;
+				}
 			}
 			int err;
 			if (comp) {
-				err = BZ2_bzCompress(&zs, BZ_RUN);
-				if (err != BZ_OK)
+				err = BZ2_bzCompress(&zs, inputeof ? BZ_FINISH : BZ_RUN);
+				if (err == BZ_STREAM_END) {
+					streamend = true;
+				} else if (err != BZ_RUN_OK && err != BZ_FINISH_OK) {
 					throw Error("Compress error");
+				}
 			} else {
 				err = BZ2_bzDecompress(&zs);
-				if (err != BZ_OK)
+				if (err == BZ_STREAM_END) {
+					streamend = true;
+				} else if (err != BZ_OK) {
 					throw Error("Decompress error");
+				}
+				if (!streamend && inputeof && zs.avail_in == 0 &&
+				    zs.next_out == outbuf.get()) {
+					throw Error("unexpected end of compressed data");
+				}
 			}
 		}
 		/* NOT REACHED */
@@ -408,45 +483,54 @@ namespace bwct
 			throw Error("compresswrite uncompressed file");
 		if (!comp && iscomp)
 			throw Error("decompresswrite compressed file");
-		size_t len = MIN(n, 65536);
-		bcopy(vptr, inbuf.get(), len);
-		zs.next_in = (char*)vptr;
-		zs.avail_in = len;
-		do {
-			outptr = outbuf.get();
-			zs.next_out = outbuf.get();
-			zs.avail_out = 65536;
-			int err;
-			if (comp) {
-				err = BZ2_bzCompress(&zs, BZ_RUN);
-				if (err != BZ_OK)
-					throw Error("BZ2_bzCompress error");
-			} else {
-				err = BZ2_bzDecompress(&zs);
-				if (err != BZ_OK)
-					throw Error("BZ2_bzDecompress error");
-			}
-			char *ptr = outbuf.get();
-			size_t nleft = 65536 - zs.avail_out;
-			while (nleft > 0) {
-				ssize_t nwritten;
-				if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
-					if (errno != EAGAIN && errno != EINTR)
-						return(nwritten);
-					nwritten = 0;
-					File::waitwrite();
+		const char *in = (const char*)vptr;
+		size_t done = 0;
+		while (done < n && !streamend) {
+			// bz_stream counters are unsigned int, so feed big buffers in chunks
+			unsigned int chunk = (unsigned int)MIN(n - done, (size_t)1024 * 1024 * 1024);
+			zs.next_in = (char*)(in + done);
+			zs.avail_in = chunk;
+			do {
+				outptr = outbuf.get();
+				zs.next_out = outbuf.get();
+				zs.avail_out = CMPBUFSIZE;
+				int err;
+				if (comp) {
+					err = BZ2_bzCompress(&zs, BZ_RUN);
+					if (err != BZ_RUN_OK)
+						throw Error("BZ2_bzCompress error");
+				} else {
+					err = BZ2_bzDecompress(&zs);
+					if (err == BZ_STREAM_END) {
+						streamend = true;
+					} else if (err != BZ_OK) {
+						throw Error("BZ2_bzDecompress error");
+					}
 				}
-				nleft -= nwritten;
-				ptr += nwritten;
-			}
-		} while (zs.avail_out == 0);
+				char *ptr = outbuf.get();
+				size_t nleft = CMPBUFSIZE - zs.avail_out;
+				while (nleft > 0) {
+					ssize_t nwritten;
+					if ((nwritten = File::microwrite(ptr, nleft)) < 0) {
+						if (errno != EAGAIN && errno != EINTR)
+							return(nwritten);
+						nwritten = 0;
+						File::waitwrite();
+					}
+					nleft -= nwritten;
+					ptr += nwritten;
+				}
+			} while ((zs.avail_out == 0 || zs.avail_in > 0) && !streamend);
+			done += chunk - zs.avail_in;
+		}
+		// data after the end of a compressed stream is ignored
 		return n;
 	}
 
 	void
 	BZ2file::mywaitread()
 	{
-		if ((char*)zs.next_out != outbuf.get())
+		if (outptr < zs.next_out)
 			return;
 		File::mywaitread();
 	}
@@ -456,6 +540,6 @@ namespace bwct
 	{
 		File::mywaitwrite();
 	}
+
 #endif
 }
-

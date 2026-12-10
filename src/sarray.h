@@ -98,7 +98,7 @@ namespace bwct
 			}
 
 			reference operator[](int i) {
-				return *(pos[i]);
+				return pos[i];
 			}
 
 			friend Iterator operator+(Iterator a, int b) {
@@ -150,22 +150,22 @@ namespace bwct
 			return const_iterator(elements + max + 1);
 		}
 		auto rbegin() {
-			return std::make_reverse_iterator(iterator(&elements[max]));
+			return std::make_reverse_iterator(end());
 		}
 		auto rend() {
-			return std::make_reverse_iterator(iterator(&elements[-1]));
+			return std::make_reverse_iterator(begin());
 		}
 		auto rbegin() const {
-			return std::make_reverse_iterator(const_iterator(&elements[max]));
+			return std::make_reverse_iterator(cend());
 		}
 		auto rend() const {
-			return std::make_reverse_iterator(const_iterator(&elements[-1]));
+			return std::make_reverse_iterator(cbegin());
 		}
 		auto crbegin() const {
-			return std::make_reverse_iterator(const_iterator(&elements[max]));
+			return std::make_reverse_iterator(cend());
 		}
 		auto crend() const {
-			return std::make_reverse_iterator(const_iterator(&elements[-1]));
+			return std::make_reverse_iterator(cbegin());
 		}
 
 		int max;
@@ -188,8 +188,8 @@ namespace bwct
 		const SArray& operator= (const SArray &src);
 		const SArray& operator= (SArray &&src) noexcept;
 		const SArray<T>& operator=(std::initializer_list<T> ilist);
-		T& operator<<(T rh);
-		T& operator<<(const SArray<T>& rh);
+		SArray<T>& operator<<(T rh);
+		SArray<T>& operator<<(const SArray<T>& rh);
 		T& at(const int i);
 		const T& at(const int i) const;
 		T& operator[](const int i);
@@ -226,10 +226,14 @@ namespace bwct
 
 		max = src.max;
 		num_elem = src.num_elem;
-		elements = (T *)calloc(num_elem, sizeof(T));
-		if (!elements)
-			throw std::bad_alloc();
-		bcopy(src.elements, elements, num_elem * sizeof(T));
+		elements = NULL;
+		if (num_elem > 0) {
+			// calloc(0) may legally return NULL, so only allocate for non-empty arrays
+			elements = (T *)calloc(num_elem, sizeof(T));
+			if (!elements)
+				throw std::bad_alloc();
+			bcopy(src.elements, elements, num_elem * sizeof(T));
+		}
 	}
 
 	template <class T>
@@ -259,7 +263,6 @@ namespace bwct
 	template <class T>
 	SArray<T>::~SArray () noexcept
 	{
-		check();
 		free (elements);
 	}
 
@@ -267,14 +270,21 @@ namespace bwct
 	const SArray<T>&
 	SArray<T>::operator= (const SArray &src)
 	{
-
+		if (this == &src) {
+			return *this;
+		}
+		// allocate first, so *this stays intact if allocation fails
+		T *nelements = NULL;
+		if (src.num_elem > 0) {
+			nelements = (T *)calloc(src.num_elem, sizeof(T));
+			if (!nelements)
+				throw std::bad_alloc();
+			bcopy(src.elements, nelements, src.num_elem * sizeof(T));
+		}
 		free(elements);
+		elements = nelements;
 		max = src.max;
 		num_elem = src.num_elem;
-		elements = (T *)calloc(num_elem, sizeof(T));
-		if (!elements)
-			throw std::bad_alloc();
-		bcopy(src.elements, elements, num_elem * sizeof(T));
 		return *this;
 	}
 
@@ -313,7 +323,10 @@ namespace bwct
 	SArray<T>::pop_back() noexcept {
 
 		abort_assert(max >= 0);
-		max--;
+		// abort_assert is gone in release builds, never go below -1
+		if (max >= 0) {
+			max--;
+		}
 	}
 
 	template <class T>
@@ -352,8 +365,8 @@ namespace bwct
 		int i = first.pos - elements;
 		int j = last.pos - elements;
 		const int num = j - i;
-		if (i != max)
-			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - i));
+		if (j <= max)
+			memmove(&elements[i], &elements[i + num], sizeof(T) * (max - j + 1));
 		max -= num;
 		return iterator(&elements[i]);
 	}
@@ -365,8 +378,8 @@ namespace bwct
 		int i = first.pos - elements;
 		int j = last.pos - elements;
 		const int num = j - i;
-		if (i != max)
-			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - i));
+		if (j <= max)
+			memmove(&elements[i], &elements[i + num], sizeof(T) * (max - j + 1));
 		max -= num;
 		return iterator(&elements[i]);
 	}
@@ -377,7 +390,8 @@ namespace bwct
 		if (i >= num_elem) {
 			int new_num = num_elem;
 			if (i >= 1024) {
-				new_num = i + 1024;
+				// grow geometrically, linear growth is O(n^2) for many push_back()
+				new_num = i + i / 2;
 			} else {
 				new_num = (new_num > 0) ? new_num : 8;
 				while (i >= new_num) {
@@ -398,7 +412,9 @@ namespace bwct
 	void
 	SArray<T>::push_front(T i) {
 		setsize(max + 1);
-		memmove(&elements[i + 1], &elements[i], sizeof(T) * (max - i + 1));
+		if (max >= 0) {
+			memmove(&elements[1], &elements[0], sizeof(T) * (max + 1));
+		}
 		max++;
 		elements[0] = i;
 	}
@@ -421,7 +437,6 @@ namespace bwct
 	void
 	SArray<T>::insert(const int i) {
 		cassert(i >= 0);
-		check();
 		if (i - 1 > max)
 			return;
 		setsize(max + 1);
@@ -430,7 +445,6 @@ namespace bwct
 			max++;
 			elements[i] = 0;
 		}
-		check();
 	}
 
 	template <class T>
@@ -442,6 +456,9 @@ namespace bwct
 		if (i <= max) {
 			memmove(&elements[i + 1], &elements[i], sizeof(T) * (max - i + 1));
 			max++;
+		} else {
+			// insert at end()
+			max = i;
 		}
 		elements[i] = value;
 		return iterator(&elements[i]);
@@ -452,13 +469,19 @@ namespace bwct
 	SArray<T>::insert(const_iterator pos, int count, const T& value)
 	{
 		int i = pos.pos - elements;
-		setsize(max + count);
+		if (count <= 0) {
+			return iterator(&elements[i]);
+		}
+		setsize(std::max(max, i - 1) + count);
 		if (i <= max) {
 			memmove(&elements[i + count], &elements[i], sizeof(T) * (max - i + 1));
-			max++;
+			max += count;
+		} else {
+			// insert at end()
+			max = i + count - 1;
 		}
-		for (int x = i; x < count; ++x) {
-			elements[i] = value;
+		for (int x = 0; x < count; ++x) {
+			elements[i + x] = value;
 		}
 		return iterator(&elements[i]);
 	}
@@ -528,20 +551,23 @@ namespace bwct
 	};
 
 	template <class T>
-	T&
+	SArray<T>&
 	SArray<T>::operator<<(T rh) {
 		(*this)[max + 1] = rh;
-		return elements[max];
+		return *this;
 	}
 
 	template <class T>
-	T&
+	SArray<T>&
 	SArray<T>::operator<<(const SArray<T>& rh) {
-		setsize(max + rh.max + 1);
-		for (int64_t i = 0; i <= rh.max; i++) {
-			(*this)[max + 1] = rh[i];
+		// rh may be *this, so take the count before we start appending
+		const int num = rh.max + 1;
+		setsize(max + num);
+		for (int i = 0; i < num; i++) {
+			elements[max + 1] = rh.elements[i];
+			max++;
 		}
-		return elements[max];
+		return *this;
 	}
 
 	template <class T>
@@ -559,6 +585,9 @@ namespace bwct
 	template <class T>
 	T&
 	SArray<T>::getlast() {
+		if (max < 0) {
+			throw Error("SArray::getlast on empty array");
+		}
 		return elements[max];
 	}
 

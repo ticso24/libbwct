@@ -11,3 +11,7 @@
 
 #include "bwct.h"
 
+namespace bwct
+{
+
+}

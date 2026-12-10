@@ -17,7 +17,17 @@
 
 namespace bwct
 {
+
 	static Mutex *locks;
+
+	// ERR_error_string(e, NULL) uses a static buffer and is not thread safe
+	static String
+	ssl_errstr(unsigned long e)
+	{
+		char buf[256];
+		ERR_error_string_n(e, buf, sizeof(buf));
+		return String(buf);
+	}
 
 	static void
 	lock_callback(int mode, int type, const char *file, int line) {
@@ -59,8 +69,22 @@ namespace bwct
 		(this)->sc = sc;
 		ssl = NULL;
 		x509 = NULL;
-		if (sc != NULL)
-			saccept();
+		if (sc != NULL) {
+			// the destructor does not run if the constructor throws
+			try {
+				saccept();
+			} catch (...) {
+				if (ssl != NULL) {
+					SSL_free(ssl);
+					ssl = NULL;
+				}
+				if (x509 != NULL) {
+					X509_free(x509);
+					x509 = NULL;
+				}
+				throw;
+			}
+		}
 	}
 
 	CSSL::Network::~Network() {
@@ -75,8 +99,10 @@ namespace bwct
 		if (sc == NULL) {
 			return bwct::Network::Net::microread(vptr, n);
 		}
+		// SSL_Read can only do int sized transfers, so do a short read instead
+		const size_t x = std::min(n, (size_t)INT_MAX);
 		ERR_clear_error();
-		return SSL_read(ssl, vptr, n);
+		return SSL_read(ssl, vptr, x);
 	}
 
 	ssize_t
@@ -84,8 +110,10 @@ namespace bwct
 		if (sc == NULL) {
 			return bwct::Network::Net::microwrite(vptr, n);
 		}
+		// SSL_Write can only do int sized transfers, so do a short write instead
+		const size_t x = std::min(n, (size_t)INT_MAX);
 		ERR_clear_error();
-		return SSL_write(ssl, vptr, n);
+		return SSL_write(ssl, vptr, x);
 	}
 
 	ssize_t
@@ -234,6 +262,26 @@ namespace bwct
 		return (n);
 	}
 
+	ssize_t
+	CSSL::Network::sendfile(File &infile) {
+		if (sc == NULL) {
+			return bwct::Network::Net::sendfile(infile);
+		}
+		ssize_t bytessend;
+		ssize_t bytesread;
+
+		ssize_t bytesprocessed = 0;
+		std::unique_ptr<char[]> buf(new char[BUFSIZE]);
+		while ((bytesread = infile.read(buf.get(), BUFSIZE)) > 0) {
+			bytessend = write(buf.get(), bytesread);
+			if (bytessend != bytesread) {
+				return -1;
+			}
+			bytesprocessed += bytessend;
+		}
+		return bytesprocessed;
+	}
+
 	// TODO: disable Nagle (TCP_NODELAY) on socket
 	void
 	CSSL::Network::saccept() {
@@ -242,7 +290,7 @@ namespace bwct
 		ssl = SSL_new(sc->sslContext);
 		if (ssl == NULL) {
 			throw Error(String("SSL: Error allocating handle: ") +
-			    ERR_error_string(ERR_get_error(), NULL));
+			    ssl_errstr(ERR_get_error()));
 		}
 		ERR_clear_error();
 		SSL_set_fd(ssl, fd);
@@ -252,7 +300,7 @@ namespace bwct
 			int e = SSL_get_error(ssl, res);
 			if (res == 0) {
 				throw Error(String("SSL: Error accepting on socket: ") +
-				    ERR_error_string(e, NULL));
+				    "SSL_get_error " + e + " " + ssl_errstr(ERR_get_error()));
 			}
 			if (e == SSL_ERROR_WANT_READ) {
 				waitread();
@@ -261,7 +309,7 @@ namespace bwct
 			} else if (e == SSL_ERROR_NONE) {
 			} else {
 				throw Error(String("SSL: Error accepting on socket: ") +
-				    ERR_error_string(ERR_get_error(), NULL));
+				    ssl_errstr(ERR_get_error()));
 			}
 			ERR_clear_error();
 		}
@@ -281,11 +329,11 @@ namespace bwct
 #if 0
 		x509 = SSL_get_peer_certificate(ssl);
 		syslog(LOG_INFO, "SSL: Certname %s", x509->name);
-		std::unique_ptr<char> buf(new char[256]);
+		std::unique_ptr<char[]> buf(new char[256]);
 		if (X509_NAME_get_text_by_NID(X509_get_subject_name(x509),
 		    NID_commonName, buf.get(), 256) <= 0)
 			throw Error(String("SSL: Error accepting on socket: ") +
-			    ERR_error_string(ERR_get_error(), NULL));
+			    ssl_errstr(ERR_get_error()));
 #ifdef BWCT_DEBUG
 		if (getpeername() != buf.get())
 			syslog(LOG_INFO, "asumed peername\"%s\" != certname\"%s\"",
@@ -297,15 +345,31 @@ namespace bwct
 
 	// TODO: disable Nagle (TCP_NODELAY) on socket
 	void
-	CSSL::Network::sconnect() {
+	CSSL::Network::sconnect(const String& host) {
 		cassert(sc != NULL);
 		ERR_clear_error();
 		ssl = SSL_new(sc->sslContext);
 		if (ssl == NULL)
 			throw Error(String("SSL: Error allocating handle: ") +
-			    ERR_error_string(ERR_get_error(), NULL));
+			    ssl_errstr(ERR_get_error()));
 		ERR_clear_error();
 		SSL_set_fd(ssl, fd);
+		if (!host.empty()) {
+			// SNI, so virtual hosts present the right certificate
+			SSL_set_tlsext_host_name(ssl, host.c_str());
+		}
+		if (verify_peer) {
+			// the context uses SSL_VERIFY_NONE (server side), so enable
+			// verification for this client connection explicitly
+			SSL_set_verify(ssl, SSL_VERIFY_PEER, CSSL::Context::ssl_verify_cb);
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+			if (!host.empty()) {
+				if (SSL_set1_host(ssl, host.c_str()) != 1) {
+					throw Error(S + "SSL: failed to set expected hostname " + host);
+				}
+			}
+#endif
+		}
 		int res;
 		ERR_clear_error();
 		while ((res = SSL_connect(ssl)) <= 0) {
@@ -317,7 +381,7 @@ namespace bwct
 			} else if (e == SSL_ERROR_NONE) {
 			} else {
 				throw Error(String("SSL: Error connecting on socket: ") +
-				    ERR_error_string(ERR_get_error(), NULL));
+				    ssl_errstr(ERR_get_error()));
 			}
 			ERR_clear_error();
 		}
@@ -325,11 +389,14 @@ namespace bwct
 		cipher = SSL_get_cipher(ssl);
 		tls_ver = SSL_get_version(ssl);
 		x509 = SSL_get_peer_certificate(ssl);
-		std::unique_ptr<char> buf(new char[256]);
+		if (x509 == NULL) {
+			throw Error(String("SSL: peer presented no certificate"));
+		}
+		std::unique_ptr<char[]> buf(new char[256]);
 		if (X509_NAME_get_text_by_NID(X509_get_subject_name(x509),
 		    NID_commonName, buf.get(), 256) <= 0)
 			throw Error(String("SSL: Error connecting on socket: ") +
-			    ERR_error_string(ERR_get_error(), NULL));
+			    ssl_errstr(ERR_get_error()));
 		syslog(LOG_INFO, "SSL: Certname %s", buf.get());
 #ifdef BWCT_DEBUG
 		if (peername != buf.get())
@@ -364,7 +431,7 @@ namespace bwct
 	CSSL::Network::connect_UDS(const String& path) {
 		bwct::Network::Net::connect_UDS(path);
 		if (sc != NULL)
-			sconnect();
+			sconnect("");
 	}
 
 	void
@@ -372,11 +439,13 @@ namespace bwct
 	    int family) {
 		bwct::Network::Net::connect_tcp(name, port, family);
 		if (sc != NULL)
-			sconnect();
+			sconnect(name);
 	}
 
 	bwct::Network::Net *
 	CSSL::Listen::newcon(int clientfd) {
+		// note: no Context is passed, so these connections are plain TCP without TLS
+		// a derived Listen has to override newcon() to hand out TLS connections
 		return new Network(clientfd);
 	}
 
@@ -467,7 +536,7 @@ namespace bwct
 		newsslContext = SSL_CTX_new(SSLv23_method());
 		if(newsslContext == NULL) {
 			throw Error(String("SSL: Error allocating context: ") +
-			    ERR_error_string(ERR_get_error(), NULL));
+			    ssl_errstr(ERR_get_error()));
 		}
 
 		try {
@@ -491,25 +560,25 @@ namespace bwct
 				    SSL_FILETYPE_PEM))
 					throw Error(String("SSL: error "
 					    "reading certificate from file ") + keyfile +
-					    " " + ERR_error_string(ERR_get_error(), NULL));
+					    " " + ssl_errstr(ERR_get_error()));
 			}
 			ERR_clear_error();
 			if(!SSL_CTX_use_PrivateKey_file(newsslContext, keyfile.c_str(),
 			    SSL_FILETYPE_PEM))
 				throw Error(String("SSL: error "
 				    "reading private key from file ") + keyfile +
-				    " " + ERR_error_string(ERR_get_error(), NULL));
+				    " " + ssl_errstr(ERR_get_error()));
 			if (chainfile != "") {
 				ERR_clear_error();
 				if(!SSL_CTX_use_certificate_chain_file(newsslContext, chainfile.c_str()))
 					throw Error(String("SSL: error "
 					    "reading private key from file ") + keyfile +
-					    " " + ERR_error_string(ERR_get_error(), NULL));
+					    " " + ssl_errstr(ERR_get_error()));
 			}
 			ERR_clear_error();
 			if(!SSL_CTX_check_private_key(newsslContext))
 				throw Error(String() + "SSL: Private key "
-				    "does not match public key in cert " + ERR_error_string(ERR_get_error(), NULL));
+				    "does not match public key in cert " + ssl_errstr(ERR_get_error()));
 #if OPENSSL_VERSION_NUMBER < 0x30000000L
 			{
 				// setup diffie-hellman parameters
@@ -580,18 +649,16 @@ namespace bwct
 	int
 	CSSL::Context::alpn_select_proto_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen)
 	{
-		Array<String> ALPN_offered;
-		for (unsigned int i = 0; (i < inlen) && ((i + in[i]) < inlen); i += in[i] + 1) {
-			String tmp;
-			tmp.add_memory(&in[i + 1], in[i]);
-			ALPN_offered << tmp;
-		}
-
+		// This callback runs concurrently for all connections of this context:
+		// don't store anything in the (shared) context, and let *out point into
+		// the client's buffer 'in', which stays valid during the handshake.
 		for (int64_t i = 0; i <= ALPN_options.max; i++) {
-			for (int64_t j = 0; j <= ALPN_offered.max; j++) {
-				if(ALPN_options[i] == ALPN_offered[j]) {
-					*out = (const unsigned char *)ALPN_offered[j].c_str();
-					*outlen = ALPN_offered[j].length();
+			const String& option = ALPN_options[i];
+			for (unsigned int j = 0; (j < inlen) && ((j + in[j]) < inlen); j += in[j] + 1) {
+				if (in[j] == option.length() &&
+				    memcmp(&in[j + 1], option.c_str(), in[j]) == 0) {
+					*out = &in[j + 1];
+					*outlen = in[j];
 					return SSL_TLSEXT_ERR_OK;
 				}
 			}
@@ -689,7 +756,8 @@ namespace bwct
 
 	int
 	CSSL::Context::ssl_verify_cb(int ok, X509_STORE_CTX *ctx) {
-		std::unique_ptr<char> buffer(new char[256]);
+		std::unique_ptr<char[]> buffer(new char[256]);
+
 		X509 *err_cert;
 		int err, depth;
 		//SSL *ssl;
@@ -742,19 +810,18 @@ namespace bwct
 #if OPENSSL_VERSION_NUMBER < 0x30000000L
 	RSA *
 	CSSL::Context::ssl_temp_rsa_cb(SSL *ssl, int exp, int keylength) {
-		// XXX?
-		RSA *rsa = NULL;
-
-		if (rsa == NULL) {
-			BIGNUM *e;
-			e = BN_new();
-			BN_set_word(e, RSA_F4);
-
-			RSA_generate_key_ex(rsa, 512, e, NULL);
-
-			BN_free(e);
-			e = NULL;
+		// only used for export ciphers, which the cipher list excludes
+		// RSA_generate_key_ex() needs an allocated RSA object, it crashed with NULL
+		(void)ssl;
+		(void)exp;
+		RSA *rsa = RSA_new();
+		BIGNUM *e = BN_new();
+		if (rsa == NULL || e == NULL || BN_set_word(e, RSA_F4) != 1 ||
+		    RSA_generate_key_ex(rsa, keylength, e, NULL) != 1) {
+			RSA_free(rsa);
+			rsa = NULL;
 		}
+		BN_free(e);
 		return rsa;
 	}
 #endif
@@ -786,8 +853,10 @@ namespace bwct
 	CSSL::PKCS7::cleanup() {
 		if (ssl != NULL)
 			SSL_free(ssl);
+		ssl = NULL;
 		cassert(certs == NULL);
-		delete sc;
+		// the Context belongs to the caller (same as with CSSL::Network),
+		// it is usually shared and must not be deleted here
 	}
 
 	CSSL::PKCS7::PKCS7(Context *sc) {
@@ -800,7 +869,7 @@ namespace bwct
 			ssl = SSL_new(sc->sslContext);
 			if (ssl == NULL)
 				throw Error(String("SSL: Error allocating handle: ") +
-				    ERR_error_string(ERR_get_error(), NULL));
+				    ssl_errstr(ERR_get_error()));
 			x509 = SSL_get_certificate(ssl);
 			if (x509 == NULL)
 				throw Error("failed to get an X509 structure");
@@ -831,15 +900,19 @@ namespace bwct
 				throw Error("failed to allocate BIO");
 			BIO_write(bin, in, insize);
 			::PKCS7 *pkcs7;
+			BIO *bcont = NULL; // content of a detached signature
 			(void)BIO_reset(bout);
-			pkcs7 = SMIME_read_PKCS7(bin, NULL);
+			pkcs7 = SMIME_read_PKCS7(bin, &bcont);
 			if (pkcs7 == NULL)
 				throw Error("failed to read signed message");
 			int res;
-			res = PKCS7_verify(pkcs7, certs, store, bin, bout, 0);
-			if (res != 0)
+			res = PKCS7_verify(pkcs7, certs, store, bcont, bout, 0);
+			PKCS7_free(pkcs7);
+			if (bcont != NULL)
+				BIO_free_all(bcont);
+			if (res != 1)
 				throw Error("failed to verify signed message");
-			size_t ret = BIO_read(bout, out, outsize);
+			int ret = BIO_read(bout, out, outsize);
 			BIO_free_all(bin);
 			BIO_free_all(bout);
 			return ret;
@@ -866,13 +939,20 @@ namespace bwct
 				throw Error("failed to allocate BIO");
 			BIO_write(bin, in, insize);
 			::PKCS7 *pkcs7;
-			pkcs7 = PKCS7_sign(x509, NULL, NULL, bin, 0);
+			int res;
+			EVP_PKEY *pkey = SSL_get_privatekey(ssl);
+			if (pkey == NULL)
+				throw Error("no private key for signing");
+			pkcs7 = PKCS7_sign(x509, pkey, NULL, bin, 0);
 			if (pkcs7 == NULL)
 				throw Error("failed to sign message");
 			(void)BIO_reset(bout);
-			if (SMIME_write_PKCS7(bout, pkcs7, bin, 0) != 0)
+			// SMIME_write_PKCS7() returns 1 on success
+			res = SMIME_write_PKCS7(bout, pkcs7, NULL, 0);
+			PKCS7_free(pkcs7);
+			if (res != 1)
 				throw Error("failed to sign message");
-			size_t ret = BIO_read(bout, out, outsize);
+			int ret = BIO_read(bout, out, outsize);
 			BIO_free_all(bin);
 			BIO_free_all(bout);
 			return ret;
@@ -884,7 +964,7 @@ namespace bwct
 			throw;
 		}
 	}
+
 }
 
 #endif /* HAVE_OPENSSL */
-

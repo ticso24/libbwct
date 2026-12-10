@@ -13,6 +13,8 @@
 
 namespace bwct
 {
+
+
 	void
 	Threadpool::worker()
 	{
@@ -34,6 +36,7 @@ namespace bwct
 
 	Threadpool::Threadpool(int num)
 	{
+		active_workers = 0;
 		stop_threads = false;
 		for (int i = 0; i < num; i++) {
 			workers[i] = std::thread([this]() { this->worker(); });
@@ -52,4 +55,5 @@ namespace bwct
 			workers[i].join();
 		}
 	}
+
 }

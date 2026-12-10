@@ -26,8 +26,8 @@ const size_t BUFSIZE = 256 * 1024;
 #include "threadpool.h"
 #include "ssl.h"
 #include "compress.h"
-#include "json.h"
 #include "aarray.h"
 #include "sarray.h"
+#include "json.h"
 
 #endif /* !_BWCT */

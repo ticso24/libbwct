@@ -13,6 +13,7 @@
 
 namespace bwct
 {
+
 	Thread::Thread()
 	{
 		id = 0;
@@ -31,17 +32,18 @@ namespace bwct
 	void
 	Thread::terminate()
 	{
+		// threads are always created detached (see start()), joining one is undefined
+		// the cancelled thread deletes its object itself via starthelp()
 		if (id != 0) {
-			if (pthread_cancel(id) == 0) {
-				pthread_join(id, NULL);
-			}
-			id = 0;
+			pthread_cancel(id);
 		}
 	}
 
 	void *
 	Thread::starthelp(void *data)
 	{
+		// set the id from inside the thread, the creator must not touch the object anymore
+		((Thread*)data)->id = pthread_self();
 		try {
 			((Thread*)data)->threadstart();
 		} catch (std::exception& e) {
@@ -74,12 +76,18 @@ namespace bwct
 		tmp_size = 1ULL * 1024 * 1024;
 		s = pthread_attr_setguardsize(&thread_attr , tmp_size);
 		cassert(s == 0);
-		if (pthread_create(&id, &thread_attr, starthelp, this) != 0) {
+		// Create the thread detached: starthelp() deletes this object when the
+		// thread ends, which may happen before pthread_create() returns, so we
+		// must not touch any member after a successful pthread_create().
+		// TODO make detaching an optional attribute
+		s = pthread_attr_setdetachstate(&thread_attr, PTHREAD_CREATE_DETACHED);
+		cassert(s == 0);
+		pthread_t tid;
+		if (pthread_create(&tid, &thread_attr, starthelp, this) != 0) {
 			pthread_attr_destroy(&thread_attr);
 			throw Error("creating thread failed");
 		}
 		pthread_attr_destroy(&thread_attr);
-		detach(); // TODO make it an optional attribute
 	}
 
 	void
@@ -97,133 +105,14 @@ namespace bwct
 	void
 	Thread::join()
 	{
-
-		cassert(id == 0);
-		if (pthread_join(id, &retvalue) != 0)
-			throw Error("joining thread failed");
+		// threads are always started detached (see start()), so they can't be joined
+		throw Error("joining a detached thread is not supported");
 	}
 
 	void
 	setthreadname(const String& name)
 	{
 		pthread_setname_np(pthread_self(), name.c_str());
-	}
-
-	Mutex::Mutex()
-	{
-		locked = false;
-		dead = false;
-		pthread_mutex_init(&mutex, NULL);
-	}
-
-	Mutex::~Mutex()
-	{
-		abort_assert (!locked);
-		pthread_mutex_destroy(&mutex);
-	}
-
-	int
-	Mutex::lock()
-	{
-		cassert (!dead);
-		while (pthread_mutex_lock(&mutex) != 0);
-		cassert (!locked);
-		locked = true;
-		return 0;
-	}
-
-	int
-	Mutex::trylock()
-	{
-		int ret;
-
-		cassert (!dead);
-		ret = pthread_mutex_trylock(&mutex);
-		if (ret == 0) {
-			cassert (!locked);
-			locked = true;
-		}
-		return ret;
-	}
-
-	int
-	Mutex::unlock()
-	{
-		cassert (!dead);
-		cassert (locked);
-		locked = false;
-		return pthread_mutex_unlock(&mutex);
-	}
-
-	bool
-	Mutex::islocked()
-	{
-		cassert (!dead);
-		return locked;
-	}
-
-	void
-	Mutex::setdead()
-	{
-		dead = true;
-	}
-
-	Mutex::Guard::Guard(Mutex& nmtx, bool lck)
-	{
-		mtx = &nmtx;
-		locked = false;
-		if (lck)
-			lock();
-	}
-
-	bool
-	Mutex::Guard::islocked()
-	{
-		return locked;
-	}
-
-	Mutex::Guard::~Guard()
-	{
-		if (locked)
-			mtx->unlock();
-	}
-
-	void
-	Mutex::Guard::lock()
-	{
-		cassert (!locked);
-		mtx->lock();
-		locked = true;
-	}
-
-	int
-	Mutex::Guard::trylock()
-	{
-		int ret;
-		cassert (!locked);
-		ret = mtx->trylock();
-		if (ret == 0) {
-			locked = true;
-		}
-		return ret;
-	}
-
-	void
-	Mutex::Guard::unlock()
-	{
-		cassert (locked == 1);
-		mtx->unlock();
-		locked = false;
-	}
-
-	CV::CV()
-	{
-		pthread_cond_init(&cv, NULL);
-	}
-
-	CV::~CV()
-	{
-		pthread_cond_destroy(&cv);
 	}
 
 	int
@@ -249,124 +138,6 @@ namespace bwct
 		return ret;
 	}
 
-	int
-	CV::signal()
-	{
-		return pthread_cond_signal(&cv);
-	}
-
-	int
-	CV::broadcast()
-	{
-		return pthread_cond_broadcast(&cv);
-	}
-
-	RW_Lock::RW_Lock()
-	{
-		pthread_rwlock_init(&rwlock, NULL);
-	}
-
-	RW_Lock::~RW_Lock()
-	{
-		pthread_rwlock_destroy(&rwlock);
-	}
-
-	void
-	RW_Lock::rdlock()
-	{
-		pthread_rwlock_rdlock(&rwlock);
-	}
-
-	void
-	RW_Lock::wrlock()
-	{
-		pthread_rwlock_wrlock(&rwlock);
-	}
-
-	void
-	RW_Lock::unlock()
-	{
-		pthread_rwlock_unlock(&rwlock);
-	}
-
-	int
-	RW_Lock::tryrdlock()
-	{
-		return pthread_rwlock_tryrdlock(&rwlock);
-	}
-
-	int
-	RW_Lock::trywrlock()
-	{
-		return pthread_rwlock_trywrlock(&rwlock);
-	}
-
-	RW_Lock::Guard::Guard(RW_Lock& nrw_lock)
-	{
-		rw_lock = &nrw_lock;
-		locked = false;
-	}
-
-	bool
-	RW_Lock::Guard::islocked()
-	{
-		return locked;
-	}
-
-	RW_Lock::Guard::~Guard()
-	{
-		if (locked)
-			rw_lock->unlock();
-	}
-
-	void
-	RW_Lock::Guard::rdlock()
-	{
-		cassert (!locked);
-		rw_lock->rdlock();
-		locked = true;
-	}
-
-	void
-	RW_Lock::Guard::wrlock()
-	{
-		cassert (!locked);
-		rw_lock->wrlock();
-		locked = true;
-	}
-
-	int
-	RW_Lock::Guard::tryrdlock()
-	{
-		int ret;
-		cassert (!locked);
-		ret = rw_lock->tryrdlock();
-		if (ret == 0) {
-			locked = true;
-		}
-		return ret;
-	}
-
-	int
-	RW_Lock::Guard::trywrlock()
-	{
-		int ret;
-		cassert (!locked);
-		ret = rw_lock->trywrlock();
-		if (ret == 0) {
-			locked = true;
-		}
-		return ret;
-	}
-
-	void
-	RW_Lock::Guard::unlock()
-	{
-		cassert (locked == 1);
-		rw_lock->unlock();
-		locked = false;
-	}
-
 	cyclic::cyclic(uint64_t nperiod)
 	{
 		period = nperiod;
@@ -375,14 +146,19 @@ namespace bwct
 	cyclic::~cyclic()
 	{
 		// TODO terminate thread
-		abort_assert(0);
+		// a started cyclic thread runs forever and must not be deleted from outside
 	}
 
 	void *
 	cyclic::threadstart()
 	{
 		for (;;) {
-			job();
+			// a failing job must neither end the cycle nor abort the process
+			try {
+				job();
+			} catch (std::exception& e) {
+				syslog(LOG_ERR, "cyclic job exception %s:%s", typeid(e).name(), e.what());
+			}
 			if (period != 0) {
 				usleep(period);
 			}

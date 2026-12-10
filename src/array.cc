@@ -10,7 +10,6 @@
  */
 
 #include "bwct.h"
-
 namespace bwct
 {
 	template class Array<String>;

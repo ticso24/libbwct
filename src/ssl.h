@@ -12,6 +12,7 @@
 #ifndef _SSL
 #define _SSL
 
+#include "base.h"
 #ifdef HAVE_OPENSSL
 
 #include "network.h"
@@ -19,6 +20,7 @@
 
 namespace bwct
 {
+
 	class CSSL {
 	public:
 		static void init();
@@ -44,6 +46,7 @@ namespace bwct
 #endif
 			static int SSLserverNameCallback_helper(SSL *ssl, int *ad, void *arg);
 			static int alpn_select_proto_cb_helper(SSL *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen, void *arg);
+			Array<String> ALPN_offered;
 			int alpn_select_proto_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen);
 			int SSLserverNameCallback(SSL *ssl, int *ad);
 			Mutex mcerts;
@@ -60,10 +63,10 @@ namespace bwct
 
 		class Network : public bwct::Network::Net {
 		private:
-			SSL *ssl;
+			::SSL *ssl;
 			X509 *x509;
 		protected:
-			void sconnect();
+			void sconnect(const String& host);
 			virtual ssize_t microread(void *vptr, size_t n);
 			virtual ssize_t microwrite(const void *vptr, size_t n);
 			virtual ssize_t readn(void *vptr, size_t n);
@@ -73,6 +76,10 @@ namespace bwct
 			String tls_ver;
 			String ALPN_selected;
 			Context *sc;
+			// verify the server certificate (chain against the context's certdir
+			// and hostname) on outgoing connections; set to false only for peers
+			// without a verifiable certificate
+			bool verify_peer = true;
 			void saccept();
 			Network(Context *sc = NULL);
 			Network(int nfd, Context *sc = NULL);
@@ -80,6 +87,7 @@ namespace bwct
 			virtual void connect_UDS(const String& path);
 			virtual void connect_tcp(const String& name, const String& port,
 			    int family = AF_UNSPEC);
+			virtual ssize_t sendfile(File &infile);
 			virtual String tinfo() const;
 		};
 
@@ -97,16 +105,19 @@ namespace bwct
 			Context *sc;
 			void cleanup();
 		public:
+			// sc stays owned by the caller and must outlive this object
 			PKCS7(Context *sc);
 			~PKCS7();
+			PKCS7(const PKCS7&) = delete;
+			PKCS7& operator=(const PKCS7&) = delete;
 			ssize_t verify(
 			    char *in, ssize_t insize, char* out, ssize_t outsize);
 			ssize_t sign(
 			    char *in, ssize_t insize, char* out, ssize_t outsize);
 		};
 	};
+
 }
 
 #endif /* HAVE_OPENSSL */
-
 #endif /* !_SSL */

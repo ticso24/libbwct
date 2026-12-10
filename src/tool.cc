@@ -18,6 +18,8 @@
 
 namespace bwct
 {
+
+
 	void
 	print_rusage()
 	{
@@ -35,15 +37,11 @@ namespace bwct
 		syslog(LOG_DEBUG, "%s", msg.c_str());
 	}
 
-	void
-	Base::check() const
-	{
-	}
-
 	Base::~Base() noexcept
 	{
 
-		check();
+		abort_assert(refcount == 0);
+		refcount = -10;
 	//	log("destroy");
 	}
 
@@ -79,19 +77,6 @@ namespace bwct
 		return ret;
 	}
 
-	uint64_t
-	genid()
-	{
-		struct timespec tp;
-		clock_gettime(CLOCK_REALTIME_FAST, &tp);
-		static uint64_t lastid;
-		uint64_t ret = (LL(tp.tv_sec) << 32) + (tp.tv_nsec / 1000);
-		if (ret == lastid)
-			ret++;
-		lastid = ret;
-		return ret;
-	}
-
 	String
 	tohex(char *data, int size)
 	{
@@ -99,15 +84,14 @@ namespace bwct
 		for (int i = 0; i < size; i++) {
 			int nibble;
 			nibble = (data[i] & 0xf0) >> 4;
-			ret.push_back((nibble > 9) ? 'a' + nibble - 10 : '0' + nibble);
+			ret.push_back(bintonibble(nibble));
 			nibble = data[i] & 0x0f;
-			ret.push_back((nibble > 9) ? 'a' + nibble - 10 : '0' + nibble);
+			ret.push_back(bintonibble(nibble));
 		}
 		return ret;
 	}
 
 #ifdef HAVE_OPENSSL
-#if 0
 	MD5_Hash
 	getMD5(void* data, size_t length)
 	{
@@ -137,17 +121,9 @@ namespace bwct
 		for (int i = 0; i < MD5_DIGEST_LENGTH; i++) {
 			char nibble;
 			nibble = hash.buf[i] >> 4;
-			if (nibble > 9) {
-				ret.push_back('a' + nibble - 10);
-			} else {
-				ret.push_back('0' + nibble);
-			}
+			ret.push_back(bintonibble(nibble));
 			nibble = hash.buf[i] & 0x0f;
-			if (nibble > 9) {
-				ret.push_back('a' + nibble - 10);
-			} else {
-				ret.push_back('0' + nibble);
-			}
+			ret.push_back(bintonibble(nibble));
 		}
 		return ret;
 	}
@@ -193,22 +169,69 @@ namespace bwct
 		for (int i = 0; i < SHA_DIGEST_LENGTH; i++) {
 			char nibble;
 			nibble = hash.buf[i] >> 4;
-			if (nibble > 9) {
-				ret.push_back('a' + nibble - 10);
-			} else {
-				ret.push_back('0' + nibble);
-			}
+			ret.push_back(bintonibble(nibble));
 			nibble = hash.buf[i] & 0x0f;
-			if (nibble > 9) {
-				ret.push_back('a' + nibble - 10);
-			} else {
-				ret.push_back('0' + nibble);
-			}
+			ret.push_back(bintonibble(nibble));
 		}
 		return ret;
 	}
+
+#if OPENSSL_VERSION_NUMBER < 0x10100000L
+	String
+	get_strhmac256(const String& key, const String& data)
+	{
+		String ret;
+
+		unsigned char* res;
+		unsigned int len = EVP_MAX_MD_SIZE;
+		res = (unsigned char*)malloc(sizeof(char) * len);
+
+		HMAC_CTX ctx;
+		HMAC_CTX_init(&ctx);
+
+		HMAC_Init_ex(&ctx, key.c_str(), key.length(), EVP_sha256(), NULL);
+		HMAC_Update(&ctx, (unsigned char*)data.c_str(), data.length());
+		HMAC_Final(&ctx, res, &len);
+		HMAC_CTX_cleanup(&ctx);
+
+		for (unsigned int h = 0; h != len; h++) {
+			String hex;
+			hex.printf("%02x", (unsigned int)res[h]);
+			ret += hex;
+		}
+		free(res);
+
+		return ret;
+	}
+#else
+	String
+	get_strhmac256(const String& key, const String& data)
+	{
+		String ret;
+
+		unsigned char* res;
+		unsigned int len = EVP_MAX_MD_SIZE;
+		res = (unsigned char*)malloc(sizeof(char) * len);
+
+		HMAC_CTX *ctx;
+		ctx = HMAC_CTX_new();
+
+		HMAC_Init_ex(ctx, key.c_str(), key.length(), EVP_sha256(), NULL);
+		HMAC_Update(ctx, (unsigned char*)data.c_str(), data.length());
+		HMAC_Final(ctx, res, &len);
+		HMAC_CTX_free(ctx);
+
+		for (unsigned int h = 0; h != len; h++) {
+			String hex;
+			hex.printf("%02x", (unsigned int)res[h]);
+			ret += hex;
+		}
+		free(res);
+
+		return ret;
+	}
 #endif
-#endif
+#endif /* HAVE_OPENSSL */
 
 	uint64_t
 	gettimesec(void)
@@ -228,90 +251,18 @@ namespace bwct
 		return hostname;
 	}
 
+	// RFC 4648 alphabet, a lookup instead of a switch over 64 cases
+	static constexpr char base64_alphabet[] =
+	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	static_assert(sizeof(base64_alphabet) == 65, "base64 alphabet");
+
 	static char
 	getbase64(uint8_t index)
 	{
-		char ret = '=';
 		if (index >= 64) {
 			throw Error(S + "invalid base64 index" + index);
 		}
-		switch(index) {
-			case 0:
-			case 1:
-			case 2:
-			case 3:
-			case 4:
-			case 5:
-			case 6:
-			case 7:
-			case 8:
-			case 9:
-			case 10:
-			case 11:
-			case 12:
-			case 13:
-			case 14:
-			case 15:
-			case 16:
-			case 17:
-			case 18:
-			case 19:
-			case 20:
-			case 21:
-			case 22:
-			case 23:
-			case 24:
-			case 25:
-				ret = 'A' + index;
-				break;
-			case 26:
-			case 27:
-			case 28:
-			case 29:
-			case 30:
-			case 31:
-			case 32:
-			case 33:
-			case 34:
-			case 35:
-			case 36:
-			case 37:
-			case 38:
-			case 39:
-			case 40:
-			case 41:
-			case 42:
-			case 43:
-			case 44:
-			case 45:
-			case 46:
-			case 47:
-			case 48:
-			case 49:
-			case 50:
-			case 51:
-				ret = 'a' + (index - 26);
-				break;
-			case 52:
-			case 53:
-			case 54:
-			case 55:
-			case 56:
-			case 57:
-			case 58:
-			case 59:
-			case 60:
-			case 61:
-				ret = '0' + (index - 52);
-				break;
-			case 62:
-				ret = '+';
-				break;
-			case 63:
-				ret = '/';
-				break;
-		}
-		return ret;
+		return base64_alphabet[index];
 	}
 
 	String
@@ -358,33 +309,6 @@ namespace bwct
 		return ret;
 	}
 
-	uint16_t
-	fasthash(const String& key) noexcept
-	{
-		uint16_t ret = 0;
-		const char* v = key.c_str();
-		while(*v != '\0') {
-			char extra = (ret & 0x8000) ? 1 : 0;
-			ret = ((ret << 1) ^ *v) | extra;
-		}
-		return ret;
-	}
-
-	uint8_t
-	nibbletobin(char rh) noexcept
-	{
-		if (rh >= '0' && rh <= '9') {
-			return (rh - '0');
-		}
-		if (rh >= 'a' && rh <= 'f') {
-			return (rh - 'a' + 10);
-		}
-		if (rh >= 'A' && rh <= 'F') {
-			return (rh - 'A' + 10);
-		}
-		return 0;
-	}
-
 	double
 	getload()
 	{
@@ -398,7 +322,7 @@ namespace bwct
 	}
 
 	void
-	call_external(Array<String>& args, bool dontwait)
+	call_external(Array<String>& args, bool dontwait, String* stdin, String* stdout, String* stderr)
 	{
 		struct sigaction sa;
 		struct sigaction osa;
@@ -408,6 +332,8 @@ namespace bwct
 		if (sigaction(SIGCHLD, &sa, &osa) != 0) {
 			throw Error(S + "sigaction failed " + get_strerror(errno));
 		}
+
+		int pipes[4][2] = {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
 		try {
 
 			String path = args[0];
@@ -427,31 +353,226 @@ namespace bwct
 				syslog(LOG_DEBUG, "%s", logstr.c_str());
 			}
 
+			auto lamb_read = [](int fdesc) {
+				String child_output;
+				constexpr size_t buflen = 64 * 1024;
+				char buf[buflen];
+
+				ssize_t res = 0;
+				// read from child until EOF
+				do {
+					res = ::read(fdesc, buf, buflen);
+					if (res > 0) {
+						child_output.add_memory(buf, res);
+					}
+				} while (res > 0 || (res < 0 && (errno == EAGAIN || errno == EINTR)));
+				close(fdesc);
+				return child_output;
+			};
+
+			auto lamb_stdin = [](int fdesc, String data) { // intentionally a copy of data
+				/// inject data into child process
+				// this runs in a detached thread: no exception must leave this function
+				// block SIGPIPE for this thread only, so a child that exits early
+				// gives us EPIPE instead of killing the whole process
+				sigset_t pipeset;
+				sigemptyset(&pipeset);
+				sigaddset(&pipeset, SIGPIPE);
+				pthread_sigmask(SIG_BLOCK, &pipeset, NULL);
+				size_t pos = 0;
+				while (pos < data.length()) {
+					ssize_t res = ::write(fdesc, &data.c_str()[pos], data.length() - pos);
+					if (res < 0) {
+						if (errno != EAGAIN && errno != EINTR) {
+							syslog(LOG_DEBUG, "writing to child failed: %s", strerror(errno));
+							break;
+						}
+					} else {
+						pos += res;
+					}
+				}
+				close(fdesc);
+			};
+
+			/// create pipes for data transport
+			{
+				if (stdin != NULL) {
+					int res = pipe(pipes[0]);
+					if (res != 0) {
+						throw Error(S + "creating pipe failed " + get_strerror(errno));
+					}
+				}
+
+				if (stdout != NULL) {
+					int res = pipe(pipes[1]);
+					if (res != 0) {
+						throw Error(S + "creating pipe failed " + get_strerror(errno));
+					}
+				}
+
+				if (stderr != NULL) {
+					int res = pipe(pipes[2]);
+					if (res != 0) {
+						throw Error(S + "creating pipe failed " + get_strerror(errno));
+					}
+				}
+
+				if (stdout == NULL || stderr == NULL) {
+					int res = pipe(pipes[3]);
+					if (res != 0) {
+						throw Error(S + "creating pipe failed " + get_strerror(errno));
+					}
+				}
+			}
+
 			pid_t child = fork();
 			if (child == 0) { // are we the child?
+				/// we close the parents pipe end
+				// stdin: the child reads from [0], all others: the child writes into [1]
+				if (pipes[0][1] != -1) {
+					close(pipes[0][1]);
+				}
+				for (int i = 1; i < 4; i++) {
+					if (pipes[i][0] != -1) {
+						close(pipes[i][0]);
+					}
+				}
+
+				/// relocate the childs filedescriptors
+				{
+					if (stdin != NULL) {
+						if (dup2(pipes[0][0], STDIN_FILENO) != STDIN_FILENO) {
+							_exit(-1);
+						}
+					}
+
+					if (stdout != NULL) {
+						if (dup2(pipes[1][1], STDOUT_FILENO) != STDOUT_FILENO) {
+							_exit(-1);
+						}
+					} else {
+						if (dup2(pipes[3][1], STDOUT_FILENO) != STDOUT_FILENO) {
+							_exit(-1);
+						}
+					}
+
+					if (stderr != NULL) {
+						if (dup2(pipes[2][1], STDERR_FILENO) != STDERR_FILENO) {
+							_exit(-1);
+						}
+					} else {
+						if (dup2(pipes[3][1], STDERR_FILENO) != STDERR_FILENO) {
+							_exit(-1);
+						}
+					}
+				}
+
 				closefrom(3);
 				execv(path.c_str(), argv.get());
 
 				// if we are still here something with exec went wrong
 				_exit(-1);
 			} else if (child != -1) { // are we the parent?
-				// wait for child to complete
+				/// we close the childs pipe end
+				if (pipes[0][0] != -1) {
+					close(pipes[0][0]);
+					pipes[0][0] = -1;
+				}
+				for (int i = 1; i < 4; i++) {
+					if (pipes[i][1] != -1) {
+						close(pipes[i][1]);
+						pipes[i][1] = -1;
+					}
+				}
+
+				std::shared_future<String> future_log;
+
+				{
+					// handle threads
+					std::future<String> future_out, future_err;
+
+					// setup threads
+					{
+						if (stdin != NULL) {
+							std::thread thr(lamb_stdin, pipes[0][1], *stdin);
+							thr.detach();
+							pipes[0][1] = -1;
+						}
+
+						if (stdout != NULL) {
+							future_out = std::async(std::launch::async, lamb_read, pipes[1][0]);
+							pipes[1][0] = -1;
+						}
+
+						if (stderr != NULL) {
+							future_err = std::async(std::launch::async, lamb_read, pipes[2][0]);
+							pipes[2][0] = -1;
+						}
+
+						if (stdout == NULL || stderr == NULL) {
+							future_log = std::async(std::launch::async, lamb_read, pipes[3][0]);
+							pipes[3][0] = -1;
+						}
+					}
+
+					// wait for thread results
+					{
+						if (stdout != NULL) {
+							*stdout = future_out.get();
+						}
+						if (stderr != NULL) {
+							*stderr = future_err.get();
+						}
+					}
+
+				}
+
+				auto child_wait = [](pid_t child, bool dontwait, std::shared_future<String> future, bool has_future) {
+					// wait for child to complete
+					int status = 0;
+					pid_t res;
+					do {
+						res = wait4(child, &status, dontwait ? WNOHANG : 0, NULL);
+					} while (res == -1 && (errno == EAGAIN || errno == EINTR));
+					if (has_future && res == child) {
+						String child_output = future.get();
+						if (status != 0) {
+							// child returned with an error, log its output
+							syslog(LOG_DEBUG, "exec-output: %s", child_output.c_str());
+						}
+					}
+					return std::pair<pid_t, int>(res, status);
+				};
+
 				int status;
 				pid_t res;
-				do {
-					res = wait4(child, &status, dontwait ? WNOHANG : 0, NULL);
-				} while (res == -1 && (errno == EAGAIN || errno == EINTR));
+				std::tie(res, status) = child_wait(child, dontwait, future_log, (stdout == NULL || stderr == NULL));
 				if (res == -1) {
 					throw Error(S + "waiting for child failed " + get_strerror(errno));
 				}
-				if (status != 0) {
+				// with WNOHANG and a still running child status is not valid
+				if (res != 0 && status != 0) {
 					throw Error(S + "child returned status " + status);
 				}
+				if (res == 0) {
+					// process wasn't ready, so run a thread to handle the return value
+					std::thread thr(child_wait, child, 0, future_log, (stdout == NULL || stderr == NULL));
+					thr.detach();
+				}
+
 			} else {
 				throw Error(S + "fork failed " + get_strerror(errno));
 			}
 		} catch (...) {
 			sigaction(SIGCHLD, &osa, NULL);
+			for (int i = 0; i < 4; i++) {
+				if (pipes[i][0] != -1) {
+					close(pipes[i][0]);
+				}
+				if (pipes[i][1] != -1) {
+					close(pipes[i][1]);
+				}
+			}
 			throw;
 		}
 		sigaction(SIGCHLD, &osa, NULL);
@@ -461,43 +582,48 @@ namespace bwct
 	get_strerror(int num)
 	{
 		String ret;
-		char ebuf[NL_TEXTMAX];
+		char ebuf[256];
 
-		if (strerror_r(num, ebuf, sizeof(ebuf)) != 0) {
+#if defined(__GLIBC__) && defined(_GNU_SOURCE)
+		// GNU variant: returns a pointer that may or may not point into ebuf
+		const char* res = strerror_r(num, ebuf, sizeof(ebuf));
+		if (res != NULL) {
+			ret = res;
+		} else {
 			ret = "invalid errno";
 		}
-		ret = ebuf;
+#else
+		if (strerror_r(num, ebuf, sizeof(ebuf)) != 0) {
+			ret = "invalid errno";
+		} else {
+			ret = ebuf;
+		}
+#endif
 		return ret;
 	}
-
-	static int randomdev = -1;
 
 	uint64_t
 	getrandom()
 	{
 		uint64_t ret;
 
-		if (randomdev < 0) {
-			randomdev = open("/dev/random", O_RDONLY);
-			if (randomdev < 0) {
-				throw Error(S + "open /dev/random failed " + get_strerror(errno));
-			}
-		}
-		read(randomdev, &ret, sizeof(ret));
+		// arc4random_buf() is thread safe, needs no file descriptor and can not fail
+		// (FreeBSD, glibc >= 2.36), the former lazily opened /dev/random raced between threads
+		arc4random_buf(&ret, sizeof(ret));
 		return ret;
 	}
 
 	String
 	getrandomAlNum(size_t length)
 	{
+		// XXX TODO rewrite without skip values
 		String result;
 		while (result.length() < length) {
-			uint64_t rnd = getrandom() % 122;
+			uint64_t rnd = getrandom() % 123;
 			if ((rnd >= '0' && rnd <= '9') ||
 			    (rnd >= 'a' && rnd <= 'z') ||
 			    (rnd >= 'A' && rnd <= 'Z')) {
-				String tmp = result;
-				result.printf("%s%c", tmp.c_str(), rnd);
+				result.push_back((char)rnd);
 			}
 		}
 		return result;
@@ -506,20 +632,20 @@ namespace bwct
 	String
 	getrandomAlpha(size_t length)
 	{
+		// XXX TODO rewrite without skip values
 		String result;
 		while (result.length() < length) {
-			uint64_t rnd = getrandom() % 122;
+			uint64_t rnd = getrandom() % 123;
 			if ((rnd >= 'a' && rnd <= 'z') ||
 			    (rnd >= 'A' && rnd <= 'Z')) {
-				String tmp = result;
-				result.printf("%s%c", tmp.c_str(), rnd);
+				result.push_back((char)rnd);
 			}
 		}
 		return result;
 	}
 
 	static Mutex crypt_mtx;
-	const static u_int8_t Base64Code[] =
+	static constexpr u_int8_t Base64Code[] =
 	    "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
 	String
@@ -527,7 +653,7 @@ namespace bwct
 	{
 		String ret;
 
-		String salt = "$2b$06$"; // select blowfish with cost 6 (range 4-31)
+		String salt = "$2b$12$"; // select blowfish with cost 12 (range 4-31)
 		{
 			// generate random base64 data to be used as salt
 			for (int i = 0; i < 22; i++) {

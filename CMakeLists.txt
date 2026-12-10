@@ -24,6 +24,14 @@ if(OPENSSL_FOUND)
 	set(HAVE_OPENSSL 1)
 endif(OPENSSL_FOUND)
 
+# BSD functions, replacements in bsd.cc where missing
+include(CheckSymbolExists)
+set(CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE -D_DEFAULT_SOURCE)
+check_symbol_exists(daemon "stdlib.h;unistd.h" HAVE_DAEMON)
+check_symbol_exists(closefrom "stdlib.h;unistd.h" HAVE_CLOSEFROM)
+check_symbol_exists(arc4random_buf "stdlib.h" HAVE_ARC4RANDOM_BUF)
+unset(CMAKE_REQUIRED_DEFINITIONS)
+
 configure_file(src/config.h.in src/config.h)
 
 add_library(${PROJECT_NAME} STATIC)
@@ -52,7 +60,7 @@ set(public_headers
 	src/bsd.h
 	src/bwct.h
 	src/compress.h
-	src/config.h
+	${CMAKE_CURRENT_BINARY_DIR}/src/config.h
 	src/fdhelper.h
 	src/json.h
 	src/mstring.h
@@ -65,6 +73,9 @@ set(public_headers
 )
 
 set_target_properties(${PROJECT_NAME} PROPERTIES PUBLIC_HEADER "${public_headers}")
+
+# config.h is generated in the build directory
+target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/src)
 
 include(GNUInstallDirs)
 

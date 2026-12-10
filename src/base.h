@@ -31,13 +31,15 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <netinet/sctp.h>
 
+#ifdef HAVE_OPENSSL
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/md5.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
+#include <openssl/hmac.h>
+#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -56,6 +58,7 @@
 #include <math.h>
 #include <regex.h>
 #include <stdint.h>
+#include <iconv.h>
 
 #include <string.h>
 #include <strings.h>
@@ -66,6 +69,9 @@
 #include <new>
 #include <iostream>
 #include <memory>
+#include <algorithm>
+#include <cmath>
+#include <atomic>
 
 #ifndef MAXSOCKADDR
 # ifdef SOCK_MAXADDRLEN
@@ -95,6 +101,10 @@
 # define SOCK_MAXADDRLEN 255
 #endif
 
+// maximum length of a unix domain socket path including the terminating NUL
+#ifndef SUNPATHLEN
+# define SUNPATHLEN (sizeof(((struct sockaddr_un *)0)->sun_path))
+#endif
 /*
  * Posix.1g requires that an #include of <poll.h> DefinE INFTIM, but many
  * systems still DefinE it in <sys/stropts.h>.  We don't want to include

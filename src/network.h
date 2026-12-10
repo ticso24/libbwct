@@ -18,11 +18,12 @@
 
 namespace bwct
 {
+
 	extern SArray<int> fdescs_to_close;
 
 	class Network {
 	private:
-		const static int SOCKSBUF = 65536;
+		static constexpr int SOCKSBUF = 65536;
 	public:
 		class Net : public File {
 		protected:
@@ -59,6 +60,7 @@ namespace bwct
 			virtual String getpeeraddr();
 			virtual String tinfo() const;
 			void nodelay(int flag);
+			virtual ssize_t sendfile(File &infile);
 			void nonblocking(bool flag);
 		};
 
@@ -74,6 +76,9 @@ namespace bwct
 			void loop();
 			Listen();
 			~Listen();
+			// owns the listen descriptors, a copy would close them twice
+			Listen(const Listen&) = delete;
+			Listen& operator=(const Listen&) = delete;
 			int add_UDS(const String& path, int flags, int queuelen);
 			int add_tcpv4(const String& name, const String& port, int queuelen);
 			int add_tcpv6(const String& name, const String& port, int queuelen);
@@ -81,6 +86,9 @@ namespace bwct
 			    int queuelen, int family = AF_UNSPEC);
 		};
 	};
+
+
+	Array<String> find_MX(const String& name);
 }
 
 #endif /* !_NETWORK */

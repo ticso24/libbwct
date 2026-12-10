@@ -20,7 +20,8 @@
 #include <functional>
 
 namespace bwct
-	{
+{
+
 	class Threadpool : public Base {
 	private:
 		Mutex queue_mtx;
@@ -85,6 +86,7 @@ namespace bwct
 
 		return job->get_future();
 	}
+
 }
 
 #endif

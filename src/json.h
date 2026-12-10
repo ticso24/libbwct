@@ -72,10 +72,14 @@ namespace bwct
 			int64_t parserpos;
 			int64_t linenr;
 			int64_t columnnr;
-			Parserargs(const String& str) : json(str){
+			int64_t depth;
+			int64_t maxdepth;
+			Parserargs(const String& str) : json(str) {
 				parserpos = 0;
 				linenr = 1;
 				columnnr = 1;
+				depth = 0;
+				maxdepth = 100;
 			}
 		};
 		String parseerrormsg(const char* msg, Parserargs& args) const;
@@ -92,7 +96,7 @@ namespace bwct
 		JSON(JSON&& rh) noexcept;
 		~JSON() noexcept;
 
-		void parse(const String& json);
+		void parse(const String& json, int64_t maxdepth = 100);
 		String generate(bool newline = false) const;
 		void create_table(AArray<JSON>& val, String path) const;
 
@@ -103,6 +107,7 @@ namespace bwct
 		const JSON& operator=(String&& rh) noexcept;
 		const JSON& operator=(const char* rh);
 		const JSON& operator=(int64_t rh);
+		const JSON& operator=(Frac rh);
 		const JSON& operator=(const Array<JSON>& rh);
 		const JSON& operator=(Array<JSON>&& rh) noexcept;
 		const JSON& operator=(const AArray<JSON>& rh);
@@ -111,6 +116,12 @@ namespace bwct
 
 		template <class T>
 		const JSON& set_number(const T &rh) {
+			if constexpr (std::is_floating_point_v<T>) {
+				// NaN and Inf have no JSON representation
+				if (!std::isfinite(rh)) {
+					throw Error("JSON: NaN or Inf can not be stored as number");
+				}
+			}
 #ifdef WITH_VARIANT
 			data.emplace<(int)Type::number>(rh);
 #else
