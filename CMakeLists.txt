@@ -32,6 +32,14 @@ check_symbol_exists(closefrom "stdlib.h;unistd.h" HAVE_CLOSEFROM)
 check_symbol_exists(arc4random_buf "stdlib.h" HAVE_ARC4RANDOM_BUF)
 unset(CMAKE_REQUIRED_DEFINITIONS)
 
+# libraries used by libbwct, users get them through the bwct::bwct target
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+find_package(Iconv REQUIRED)
+# crypt() and the resolver are in libc on some systems
+find_library(CRYPT_LIBRARY crypt)
+find_library(RESOLV_LIBRARY resolv)
+
 configure_file(src/config.h.in src/config.h)
 
 add_library(${PROJECT_NAME} STATIC)
@@ -77,6 +85,24 @@ set_target_properties(${PROJECT_NAME} PROPERTIES PUBLIC_HEADER "${public_headers
 # config.h is generated in the build directory
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/src)
 
+target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads Iconv::Iconv)
+if(HAVE_OPENSSL)
+	target_link_libraries(${PROJECT_NAME} PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+endif()
+if(HAVE_LIBZ)
+	target_link_libraries(${PROJECT_NAME} PUBLIC ZLIB::ZLIB)
+endif()
+if(HAVE_LIBBZ2)
+	target_link_libraries(${PROJECT_NAME} PUBLIC BZip2::BZip2)
+endif()
+# by name, not by path: the exported target stays relocatable
+if(CRYPT_LIBRARY)
+	target_link_libraries(${PROJECT_NAME} PUBLIC crypt)
+endif()
+if(RESOLV_LIBRARY)
+	target_link_libraries(${PROJECT_NAME} PUBLIC resolv)
+endif()
+
 include(GNUInstallDirs)
 
 # install the target and create export-set
@@ -94,7 +120,7 @@ install(TARGETS ${PROJECT_NAME}
 # generate and install export file
 install(EXPORT "${PROJECT_NAME}Targets"
     FILE "${PROJECT_NAME}Targets.cmake"
-    NAMESPACE ${namespace}::
+    NAMESPACE ${PROJECT_NAME}::
     DESTINATION cmake
 )
 
