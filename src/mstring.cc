@@ -680,65 +680,23 @@ namespace bwct
 	}
 
 	// decodes UTF-8 into out (if not NULL) and returns the number of code points
-	// up to the first decoded 0, invalid sequences are skipped
+	// up to the first decoded 0, with the rules of utf8_seq(): an invalid byte
+	// gives u_replacement (it was skipped before and could also swallow the
+	// following character)
 	size_t
 	String::utf8_decode(const char* da, size_t ln, uint32_t* out) noexcept
 	{
 		size_t pos = 0;
-		for (size_t i = 0; i < ln; i++) {
-			uint32_t c = 0;
-			bool valid = false;
-			int rem = ln - i;
-			uint8_t d = da[i];
-			if (d <= 127) {
-				/// single byte encoding
-				c = d;
-				valid = true;
-			} else if ((d & 0xe0) == 0xc0 && rem >= 2) {
-				/// 2 byte encoding
-				c |= (d & 0x1f) << 6;
-				d = da[++i];
-				if ((d & 0xc0) == 0x80) {
-					c |= d & 0x3f;
-					valid = true;
-				}
-			} else if ((d & 0xf0) == 0xe0 && rem >= 3) {
-				/// 3 byte encoding
-				c |= (d & 0x0f) << 12;
-				d = da[++i];
-				if ((d & 0xc0) == 0x80) {
-					c |= (d & 0x3f) << 6;
-					d = da[++i];
-					if ((d & 0xc0) == 0x80) {
-						c |= d & 0x3f;
-						valid = true;
-					}
-				}
-			} else if ((d & 0xf8) == 0xf0 && rem >= 4) {
-				/// 4 byte encoding
-				c |= (d & 0x07) << 18;
-				d = da[++i];
-				if ((d & 0xc0) == 0x80) {
-					c |= (d & 0x3f) << 12;
-					d = da[++i];
-					if ((d & 0xc0) == 0x80) {
-						c |= (d & 0x3f) << 6;
-						d = da[++i];
-						if ((d & 0xc0) == 0x80) {
-							c |= d & 0x3f;
-							valid = true;
-						}
-					}
-				}
+		const char* end = da + ln;
+		for (const char* p = da; p < end; ) {
+			uint32_t c;
+			p += utf8_seq(p, end, &c);
+			if (out != NULL) {
+				out[pos] = c;
+			} else if (c == 0) {
+				break;
 			}
-			if (valid) {
-				if (out != NULL) {
-					out[pos] = c;
-				} else if (c == 0) {
-					break;
-				}
-				pos++;
-			}
+			pos++;
 		}
 		return pos;
 	}
@@ -1039,56 +997,35 @@ namespace bwct
 	String
 	String::u_cut(size_t begin, ssize_t end) const
 	{
-		String tmp;
-		tmp = *this;
-		const uint32_t *ud = tmp.u_str();
-		ssize_t len;
-		for (len = 0; ud[len] != 0; len++);
-
-		if ((ssize_t)begin > len) {
-			throw Error(String("String::cut begin beyound size"));
-		}
-		if (end > len) {
-			throw Error(String("String::cut end beyound size"));
-		}
-
-		if (end < 0) {
-			end = len;
-		}
-
-		String ret;
-
-		for (ssize_t pos = begin; pos < end; pos++) {
-			if (ud[pos] <= 0x7f) {
-				ret.push_back(ud[pos]);
-			} else if (ud[pos] <= 0x07ff) {
-				ret.push_back(0xc0 | ((ud[pos] >> 6) & 0x1f));
-				ret.push_back(0x80 | ((ud[pos] >> 0) & 0x3f));
-			} else if (ud[pos] <= 0xffff) {
-				ret.push_back(0xe0 | ((ud[pos] >> 12) & 0x0f));
-				ret.push_back(0x80 | ((ud[pos] >> 6) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 0) & 0x3f));
-			} else if (ud[pos] <= 0x1fffff) {
-				ret.push_back(0xf0 | ((ud[pos] >> 18) & 0x07));
-				ret.push_back(0x80 | ((ud[pos] >> 12) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 6) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 0) & 0x3f));
-			} else if (ud[pos] <= 0x3ffffff) {
-				ret.push_back(0xf8 | ((ud[pos] >> 24) & 0x03));
-				ret.push_back(0x80 | ((ud[pos] >> 18) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 12) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 6) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 0) & 0x3f));
-			} else if (ud[pos] <= 0x7fffffff) {
-				ret.push_back(0xfc | ((ud[pos] >> 30) & 0x01));
-				ret.push_back(0x80 | ((ud[pos] >> 24) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 18) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 12) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 6) & 0x3f));
-				ret.push_back(0x80 | ((ud[pos] >> 0) & 0x3f));
+		// the same rules as cut(), counted in code points: end is inclusive,
+		// end < 0 or end == u_length() means up to the end
+		// the bytes are copied unchanged, invalid sequences included
+		const char* data = get_data();
+		size_t num = 0;
+		size_t bbegin = ln;
+		size_t bend = ln;
+		const bool toend = (end < 0);
+		for (u_iterator it = u_begin(); it != u_end(); ++it, ++num) {
+			if (num == begin) {
+				bbegin = it.offset();
+			}
+			if (!toend && num == (size_t)end) {
+				bend = it.offset() + it.size();
 			}
 		}
-
+		if (begin > num) {
+			throw Error(String("String::u_cut begin beyond size"));
+		}
+		if (!toend && (size_t)end > num) {
+			throw Error(String("String::u_cut end beyond size"));
+		}
+		if (!toend && end + 1 < (ssize_t)begin) {
+			throw Error(String("String::u_cut end before begin"));
+		}
+		String ret;
+		if (bend > bbegin) {
+			ret.add_memory(data + bbegin, bend - bbegin);
+		}
 		return ret;
 	}
 

@@ -186,6 +186,159 @@ namespace bwct
 			return std::make_reverse_iterator(cbegin());
 		}
 
+		// UTF-8 (RFC 3629): code point for invalid or truncated sequences,
+		// overlong forms, surrogates and values above 0x10ffff
+		static constexpr uint32_t u_replacement = 0xfffd;
+
+		// decodes the UTF-8 sequence at p (p < end), stores the code point in
+		// *out (if not NULL) and returns the length in bytes; an invalid byte
+		// counts as a sequence of 1 byte with u_replacement
+		static size_t utf8_seq(const char* p, const char* end, uint32_t* out) noexcept {
+			const uint8_t b0 = (uint8_t)p[0];
+			uint32_t c = 0;
+			size_t n = 0;
+			uint32_t min = 0;
+			if (b0 < 0x80) {
+				if (out != NULL) {
+					*out = b0;
+				}
+				return 1;
+			} else if (b0 < 0xc2) {
+				// continuation byte or overlong 2 byte form
+				n = 0;
+			} else if (b0 < 0xe0) {
+				c = b0 & 0x1f;
+				n = 1;
+				min = 0x80;
+			} else if (b0 < 0xf0) {
+				c = b0 & 0x0f;
+				n = 2;
+				min = 0x800;
+			} else if (b0 < 0xf5) {
+				c = b0 & 0x07;
+				n = 3;
+				min = 0x10000;
+			} else {
+				n = 0;
+			}
+			if (n > 0 && (size_t)(end - p) > n) {
+				size_t i;
+				for (i = 1; i <= n; i++) {
+					const uint8_t b = (uint8_t)p[i];
+					if ((b & 0xc0) != 0x80) {
+						break;
+					}
+					c = (c << 6) | (b & 0x3f);
+				}
+				if (i > n && c >= min && c <= 0x10ffff && (c < 0xd800 || c > 0xdfff)) {
+					if (out != NULL) {
+						*out = c;
+					}
+					return n + 1;
+				}
+			}
+			if (out != NULL) {
+				*out = u_replacement;
+			}
+			return 1;
+		}
+
+		// iterates over the code points of the UTF-8 content, read only
+		// bidirectional, like the byte iterators it is invalidated by any change
+		// of the String, invalid bytes give u_replacement (see utf8_seq())
+		class u_iterator {
+		public:
+			using iterator_category = std::bidirectional_iterator_tag;
+			using value_type = uint32_t;
+			using difference_type = std::ptrdiff_t;
+			using pointer = void;
+			// the code point is decoded on access, there is no element to reference
+			using reference = uint32_t;
+		private:
+			const char* first;
+			const char* last;
+			const char* pos;
+		public:
+			u_iterator() noexcept : first(NULL), last(NULL), pos(NULL) {}
+			u_iterator(const char* nfirst, const char* nlast, const char* npos) noexcept
+			    : first(nfirst), last(nlast), pos(npos) {}
+			uint32_t operator*() const noexcept {
+				uint32_t c;
+				utf8_seq(pos, last, &c);
+				return c;
+			}
+			u_iterator& operator++() noexcept {
+				pos += utf8_seq(pos, last, NULL);
+				return *this;
+			}
+			u_iterator operator++(int) noexcept {
+				u_iterator tmp = *this;
+				++(*this);
+				return tmp;
+			}
+			u_iterator& operator--() noexcept {
+				// back over up to 3 continuation bytes to the lead byte, it starts
+				// the previous code point only if its sequence ends exactly here,
+				// otherwise the byte before is a code point of its own (invalid)
+				const char* s = pos - 1;
+				for (int k = 0; k < 3 && s > first && ((uint8_t)*s & 0xc0) == 0x80; k++) {
+					s--;
+				}
+				if (s + utf8_seq(s, last, NULL) == pos) {
+					pos = s;
+				} else {
+					pos--;
+				}
+				return *this;
+			}
+			u_iterator operator--(int) noexcept {
+				u_iterator tmp = *this;
+				--(*this);
+				return tmp;
+			}
+			// byte offset of the current code point in the String
+			size_t offset() const noexcept {
+				return pos - first;
+			}
+			// length in bytes of the current code point
+			size_t size() const noexcept {
+				return utf8_seq(pos, last, NULL);
+			}
+			friend bool operator==(const u_iterator& a, const u_iterator& b) noexcept {
+				return (a.pos == b.pos);
+			}
+			friend bool operator!=(const u_iterator& a, const u_iterator& b) noexcept {
+				return (a.pos != b.pos);
+			}
+		};
+
+		struct u_range {
+			u_iterator b;
+			u_iterator e;
+			u_iterator begin() const noexcept {
+				return b;
+			}
+			u_iterator end() const noexcept {
+				return e;
+			}
+		};
+
+		u_iterator u_begin() const & noexcept {
+			return u_iterator(get_data(), get_data() + ln, get_data());
+		}
+		u_iterator u_end() const & noexcept {
+			return u_iterator(get_data(), get_data() + ln, get_data() + ln);
+		}
+		// for (uint32_t c : str.u_chars()) { ... }
+		u_range u_chars() const & noexcept {
+			return u_range{u_begin(), u_end()};
+		}
+		// on a temporary String the iterators would point into freed memory
+		// (for (auto c : func().u_chars()) destroys the String before the loop)
+		void u_begin() const && = delete;
+		void u_end() const && = delete;
+		void u_chars() const && = delete;
+
 		String() noexcept;
 		String(const char *rhs);
 		String(const String &rhs);
@@ -312,6 +465,7 @@ namespace bwct
 		bool contains(const String &rhs) const noexcept;
 		int replace(const String &search, const String &replace);
 		String cut(size_t begin, ssize_t end = -1) const;
+		// like cut(), but begin and end count code points (see u_iterator)
 		String u_cut(size_t begin, ssize_t end = -1) const;
 		Array<String> split(String delim) const;
 		Array<String> split(String delim, int64_t len) const;
