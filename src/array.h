@@ -203,10 +203,11 @@ namespace bwct
 		void emplace_front(Args&&... args);
 		void pop_front();
 		void pop_back();
-		T& operator<<(const T &rh);
-		T& operator<<(T &&rh);
-		T& operator<<(const Array<T> &rh);
-		T& operator<<(Array<T> &&rh);
+		// return the array, like SArray and String do, so appends can be chained
+		Array<T>& operator<<(const T &rh);
+		Array<T>& operator<<(T &&rh);
+		Array<T>& operator<<(const Array<T> &rh);
+		Array<T>& operator<<(Array<T> &&rh);
 		bool exists(const int i) const noexcept;
 		int getsize() noexcept;
 		T& getlast();
@@ -789,25 +790,25 @@ namespace bwct
 	}
 
 	template <class T>
-	T&
+	Array<T>&
 	Array<T>::operator<<(const T& rh) {
 		setsize(max + 1);
+		elements[max + 1] = new T(rh);
 		max++;
-		elements[max] = new T(rh);
-		return *elements[max];
+		return *this;
 	}
 
 	template <class T>
-	T&
+	Array<T>&
 	Array<T>::operator<<(T&& rh) {
 		setsize(max + 1);
+		elements[max + 1] = new T(std::forward<T>(rh));
 		max++;
-		elements[max] = new T(std::forward<T>(rh));
-		return *elements[max];
+		return *this;
 	}
 
 	template <class T>
-	T&
+	Array<T>&
 	Array<T>::operator<<(const Array<T>& rh) {
 		// rh may be *this, so take the count before we start appending
 		const int num = rh.max + 1;
@@ -819,14 +820,11 @@ namespace bwct
 				elements[max] = new T(*rh.elements[i]);
 			}
 		}
-		if (max < 0) {
-			throw Error("Array::operator<< result is empty");
-		}
-		return *elements[max];
+		return *this;
 	}
 
 	template <class T>
-	T&
+	Array<T>&
 	Array<T>::operator<<(Array<T>&& rh) {
 		if (&rh == this) {
 			// can not steal from ourself
@@ -839,10 +837,9 @@ namespace bwct
 			elements[max] = rh.elements[i];
 			rh.elements[i] = NULL;
 		}
-		if (max < 0 || elements[max] == NULL) {
-			throw Error("Array::operator<< result is empty");
-		}
-		return *elements[max];
+		// rh keeps its size with NULL slots, empty it
+		rh.clear();
+		return *this;
 	}
 
 	template <class T>
