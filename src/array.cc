@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/array.cc $
- * $Date: 2021-08-14 18:21:54 +0200 (Sat, 14 Aug 2021) $
- * $Author: ticso $
- * $Rev: 44745 $
  */
 
 #include "bwct.h"

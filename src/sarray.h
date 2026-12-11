@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/sarray.h $
- * $Date: 2025-06-19 13:44:28 +0200 (Thu, 19 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49395 $
  */
 
 #ifndef _SARRAY

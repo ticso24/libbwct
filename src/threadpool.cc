@@ -3,10 +3,6 @@
  * Copyright (c) 2025 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/threadpool.cc $
- * $Date: 2025-06-08 17:13:35 +0200 (Sun, 08 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49329 $
  */
 
 #include "bwct.h"

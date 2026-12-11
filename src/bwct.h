@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/fizonbase.h $
- * $Date: 2025-05-14 21:05:33 +0200 (Wed, 14 May 2025) $
- * $Author: ticso $
- * $Rev: 49218 $
  */
 
 #ifndef _BWCT

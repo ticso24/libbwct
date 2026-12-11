@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/tool.h $
- * $Date: 2025-06-22 18:40:52 +0200 (Sun, 22 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49411 $
  */
 
 #ifndef _TOOL

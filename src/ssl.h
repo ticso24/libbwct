@@ -3,10 +3,6 @@
  * Copyright (c) 2008,13 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/ssl.h $
- * $Date: 2025-03-19 17:35:09 +0100 (Wed, 19 Mar 2025) $
- * $Author: as $
- * $Rev: 49020 $
  */
 
 #ifndef _SSL

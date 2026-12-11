@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/network.h $
- * $Date: 2024-06-16 18:53:55 +0200 (Sun, 16 Jun 2024) $
- * $Author: ticso $
- * $Rev: 48275 $
  */
 
 #ifndef _NETWORK

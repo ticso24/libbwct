@@ -2,10 +2,6 @@
  * Copyright (c) 2001,02 Bernd Walter Computer Technology
  * All rights reserved.
  *
- * $URL$
- * $Date$
- * $Author$
- * $Rev$
  */
 
 /*-

@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/array.h $
- * $Date: 2025-06-11 00:52:02 +0200 (Wed, 11 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49350 $
  */
 
 #ifndef _ARRAY

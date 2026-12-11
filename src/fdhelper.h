@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/fdhelper.h $
- * $Date: 2025-05-16 15:54:27 +0200 (Fri, 16 May 2025) $
- * $Author: ticso $
- * $Rev: 49233 $
  */
 
 #ifndef _FDHELPER

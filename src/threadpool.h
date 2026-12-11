@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/threadpool.h $
- * $Date: 2025-05-15 13:42:25 +0200 (Thu, 15 May 2025) $
- * $Author: ticso $
- * $Rev: 49223 $
  */
 
 #ifndef _THREADPOOL

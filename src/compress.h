@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/compress.h $
- * $Date: 2021-12-23 15:28:57 +0100 (Thu, 23 Dec 2021) $
- * $Author: ticso $
- * $Rev: 45192 $
  */
 
 #ifndef _COMPRESS

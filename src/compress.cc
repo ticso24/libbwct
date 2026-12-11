@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/compress.cc $
- * $Date: 2017-05-29 16:44:02 +0200 (Mon, 29 May 2017) $
- * $Author: ticso $
- * $Rev: 32572 $
  */
 
 #include "bwct.h"

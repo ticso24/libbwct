@@ -3,10 +3,6 @@
  * Copyright (c) 2008,09,10 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/string.h $
- * $Date: 2025-06-19 17:44:40 +0200 (Thu, 19 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49399 $
  */
 
 #ifndef _STRING

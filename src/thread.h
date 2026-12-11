@@ -3,10 +3,6 @@
  * Copyright (c) 2008 FIZON GmbH
  * All rights reserved.
  *
- * $URL: https://seewolf.fizon.de/svn/projects/matthies/Henry/Server/trunk/contrib/libfizonbase/thread.h $
- * $Date: 2025-06-07 19:50:33 +0200 (Sat, 07 Jun 2025) $
- * $Author: ticso $
- * $Rev: 49318 $
  */
 
 #ifndef _THREAD
