@@ -288,9 +288,11 @@ namespace bwct
 	const SArray<T>&
 	SArray<T>::operator= (SArray &&src) noexcept {
 
-		std::swap(elements, src.elements);
-		std::swap(max, src.max);
-		std::swap(num_elem, src.num_elem);
+		// take over src first, our old content is released with tmp
+		SArray<T> tmp(std::move(src));
+		std::swap(elements, tmp.elements);
+		std::swap(max, tmp.max);
+		std::swap(num_elem, tmp.num_elem);
 		return *this;
 	}
 
@@ -309,6 +311,11 @@ namespace bwct
 	SArray<T>::pop_front() noexcept {
 
 		abort_assert(max >= 0);
+		// abort_assert is gone in release builds, an empty array would
+		// give memmove() a negative size
+		if (max < 0) {
+			return;
+		}
 		if (0 != max)
 			memmove(&elements[0], &elements[1], sizeof(T) * (max));
 		max--;
@@ -331,6 +338,10 @@ namespace bwct
 
 		abort_assert(i <= max);
 		abort_assert(i >= 0);
+		// abort_assert is gone in release builds
+		if (i < 0 || i > max) {
+			return;
+		}
 		if (i != max)
 			memmove(&elements[i], &elements[i + 1], sizeof(T) * (max - i));
 		max--;
@@ -510,19 +521,19 @@ namespace bwct
 	template <class T>
 	const T&
 	SArray<T>::at(int i) const {
-		cassert(i >= 0);
-		cassert(i <= max);
+		// cassert is gone in release builds, check for real
+		if (i < 0 || i > max) {
+			throw Error(S + "SArray::at: index " + i + " out of range");
+		}
 		return elements[i];
 	};
 
 	template <class T>
 	T&
 	SArray<T>::at(int i) {
-		cassert(i >= 0);
-		cassert(i <= max);
-		if (i > max) {
-			setsize(i);
-			max = i;
+		// at() never grows the array, use operator[] for that
+		if (i < 0 || i > max) {
+			throw Error(S + "SArray::at: index " + i + " out of range");
 		}
 		return elements[i];
 	};
@@ -530,17 +541,24 @@ namespace bwct
 	template <class T>
 	const T&
 	SArray<T>::operator[](int i) const {
-		cassert(i >= 0);
-		cassert(i <= max);
+		// cassert is gone in release builds, check for real
+		if (i < 0 || i > max) {
+			throw Error(S + "SArray::operator[]: index " + i + " out of range");
+		}
 		return elements[i];
 	};
 
 	template <class T>
 	T&
 	SArray<T>::operator[](int i) {
-		cassert(i >= 0);
+		if (i < 0) {
+			throw Error(S + "SArray::operator[]: negative index " + i);
+		}
 		if (i > max) {
 			setsize(i);
+			// clear()/pop_back()/erase() keep the old values in the buffer,
+			// the new elements must be 0 as for a fresh array
+			bzero((char*)&elements[max + 1], sizeof(T) * (i - max));
 			max = i;
 		}
 		return elements[i];

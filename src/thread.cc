@@ -6,6 +6,9 @@
  */
 
 #include "bwct.h"
+#ifdef __GLIBCXX__
+#include <cxxabi.h>
+#endif
 
 namespace bwct
 {
@@ -40,8 +43,19 @@ namespace bwct
 	{
 		// set the id from inside the thread, the creator must not touch the object anymore
 		((Thread*)data)->id = pthread_self();
+		if (!((Thread*)data)->startname.empty()) {
+			setthreadname(((Thread*)data)->startname);
+		}
 		try {
 			((Thread*)data)->threadstart();
+#ifdef __GLIBCXX__
+		} catch (abi::__forced_unwind&) {
+			// pthread_cancel() (terminate()) unwinds the stack with this
+			// exception, it must be rethrown, otherwise glibc aborts the process
+			((Thread*)data)->threadend();
+			delete ((Thread*)data);
+			throw;
+#endif
 		} catch (std::exception& e) {
 			syslog(LOG_DEBUG, "exception %s:%s",
 			    typeid(e).name(), e.what());
@@ -95,7 +109,16 @@ namespace bwct
 	void
 	Thread::setname(const String& name)
 	{
-		pthread_setname_np(id, name.c_str());
+		// id is only valid inside the running thread: it is set by the new
+		// thread itself and the object is deleted when the thread ends, so
+		// another thread must not use it after start()
+		if (id == 0) {
+			// not started yet, the new thread sets its name in starthelp()
+			startname = name;
+		} else {
+			cassert(pthread_equal(id, pthread_self()));
+			setthreadname(name);
+		}
 	}
 
 	void
@@ -108,7 +131,13 @@ namespace bwct
 	void
 	setthreadname(const String& name)
 	{
+#ifdef __linux__
+		// Linux allows at most 15 characters, a longer name fails with ERANGE
+		String shortname = (name.length() > 15) ? name.cut(0, 14) : name;
+		pthread_setname_np(pthread_self(), shortname.c_str());
+#else
 		pthread_setname_np(pthread_self(), name.c_str());
+#endif
 	}
 
 	int

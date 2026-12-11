@@ -454,6 +454,10 @@ namespace bwct
 	Array<T>::erase(const int i) noexcept {
 		abort_assert(i <= max);
 		abort_assert(i >= 0);
+		// abort_assert is gone in release builds
+		if (i < 0 || i > max) {
+			return;
+		}
 		delete elements[i];
 		if (i != max)
 			memmove(&elements[i], &elements[i + 1], sizeof(T*) * (max - i));
@@ -598,9 +602,13 @@ namespace bwct
 	const Array<T>&
 	Array<T>::operator=(Array &&lh) noexcept
 	{
-		std::swap(num_elem, lh.num_elem);
-		std::swap(max, lh.max);
-		std::swap(elements, lh.elements);
+		// take over lh first and release our old content afterwards:
+		// lh may be owned by one of our elements (a = std::move(a[0].get_array())),
+		// a plain swap would hand our elements to lh, a reference cycle
+		Array<T> tmp(std::move(lh));
+		std::swap(num_elem, tmp.num_elem);
+		std::swap(max, tmp.max);
+		std::swap(elements, tmp.elements);
 		return *this;
 	}
 
@@ -618,6 +626,10 @@ namespace bwct
 	T*
 	Array<T>::cutptr(const int i) {
 		cassert(i >= 0);
+		// cassert is gone in release builds, nothing to cut beyond the end
+		if (i < 0 || i > max) {
+			return NULL;
+		}
 		T *tmp = elements[i];
 		elements[i] = NULL;
 		return tmp;
@@ -627,9 +639,13 @@ namespace bwct
 	void
 	Array<T>::pasteptr(const int i, T* ptr) {
 		cassert(i >= 0);
+		if (i < 0) {
+			throw Error(S + "Array::pasteptr: negative index " + i);
+		}
 		if (i > max) {
-			max = i;
+			// setsize() first: if it throws, max must still be valid
 			setsize(i);
+			max = i;
 		}
 		delete elements[i];
 		elements[i] = ptr;
@@ -639,8 +655,10 @@ namespace bwct
 	const T&
 	Array<T>::at(int i) const {
 
-		cassert(i >= 0);
-		cassert(i <= max);
+		// cassert is gone in release builds, check for real
+		if (i < 0 || i > max) {
+			throw Error(S + "Array::at: index " + i + " out of range");
+		}
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
 			TError(S + "index " + i + " is NULL");
@@ -651,10 +669,9 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::at(int i) {
-		cassert(i >= 0);
-		if (i > max) {
-			setsize(i);
-			max = i;
+		// at() never grows the array, a slot beyond the end is NULL anyway
+		if (i < 0 || i > max) {
+			throw Error(S + "Array::at: index " + i + " out of range");
 		}
 		if (!elements[i]) {
 			TError(S + "index " + i + " is NULL");
@@ -666,8 +683,10 @@ namespace bwct
 	const T&
 	Array<T>::operator[](int i) const {
 
-		cassert(i >= 0);
-		cassert(i <= max);
+		// cassert is gone in release builds, check for real
+		if (i < 0 || i > max) {
+			throw Error(S + "Array::operator[]: index " + i + " out of range and const");
+		}
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
 			TError(S + "index " + i + " is NULL and const");
@@ -678,7 +697,9 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::operator[](int i) {
-		cassert(i >= 0);
+		if (i < 0) {
+			throw Error(S + "Array::operator[]: negative index " + i);
+		}
 		if (i > max) {
 			setsize(i);
 			max = i;

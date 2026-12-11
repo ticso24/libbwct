@@ -320,6 +320,10 @@ namespace bwct
 	void
 	call_external(Array<String>& args, bool dontwait, String* stdin, String* stdout, String* stderr)
 	{
+		// args[0] is the program, without it argv[0] would stay uninitialized
+		if (args.max < 0 || args[0].empty()) {
+			throw Error("call_external: no program given");
+		}
 		struct sigaction sa;
 		struct sigaction osa;
 		sa.sa_handler = SIG_DFL;

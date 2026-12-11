@@ -28,6 +28,8 @@ namespace bwct
 		void terminate();
 	private:
 		pthread_t id;
+		// set by setname() before start(), applied by the new thread itself
+		String startname;
 		Thread(Thread&& src) = delete;
 		void detach();
 		virtual void threadend() = 0;

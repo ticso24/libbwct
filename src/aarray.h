@@ -295,11 +295,11 @@ namespace bwct
 		if (this == &rhs) {
 			return *this;
 		}
-		clear();
-
+		// take over rhs first: rhs may be owned by one of our elements
+		// (a = std::move(a["x"].get_object())), clear() would destroy it
+		AArray<T, K, buckets> tmp(std::move(rhs));
 		for (size_t i = 0; i < buckets; i++) {
-			elems[i] = rhs.elems[i];
-			rhs.elems[i] = NULL;
+			std::swap(elems[i], tmp.elems[i]);
 		}
 
 		return *this;

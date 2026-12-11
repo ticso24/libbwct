@@ -519,7 +519,10 @@ namespace bwct
 		if (res == 0) {
 			throw Error("read timeout", false);
 		}
-		if (pfd.revents & POLLHUP) {
+		// POLLHUP is set together with POLLIN if the peer sent data and closed,
+		// the data is still readable and must not be dropped,
+		// the following read() then reports EOF
+		if ((pfd.revents & POLLHUP) && !(pfd.revents & POLLIN)) {
 			throw Error("socket disconnected");
 		}
 		if (pfd.revents & POLLERR) {
@@ -752,10 +755,18 @@ namespace bwct
 			freeaddrinfo(infosave);
 			throw Error(S + what + " for " + name + " " + port + " failed: " + get_strerror(err));
 		};
+		int bound = 0;
+		int skipped_err = 0;
 		do {
 			lfd = socket(info->ai_family, info->ai_socktype, info->ai_protocol);
 			if (lfd < 0) {
 				int err = errno;
+				// an address family the host does not support (e.g. no IPv6 in
+				// a jail) is skipped, as long as another one can be used
+				if (err == EAFNOSUPPORT || err == EPROTONOSUPPORT) {
+					skipped_err = err;
+					continue;
+				}
 				freeaddrinfo(infosave);
 				throw Error(S + "socket for " + name + " " + port + " failed: " + get_strerror(err));
 			}
@@ -763,6 +774,14 @@ namespace bwct
 			val = 1;
 			setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &val,
 			    sizeof(val));
+			if (info->ai_family == AF_INET6) {
+				// we bind every family separately, without V6ONLY the IPv6 socket
+				// also takes the IPv4 port on systems defaulting to
+				// bindv6only=0 (Linux) and the IPv4 bind fails with EADDRINUSE
+				val = 1;
+				setsockopt(lfd, IPPROTO_IPV6, IPV6_V6ONLY, &val,
+				    sizeof(val));
+			}
 			val = SOCKSBUF;
 			setsockopt(lfd, SOL_SOCKET, SO_RCVBUF, &val,
 			    sizeof(val));
@@ -778,8 +797,12 @@ namespace bwct
 			val = fcntl(lfd, F_GETFL, 0);
 			fcntl(lfd, F_SETFL, val | O_NONBLOCK);
 			addfd(lfd);
+			bound++;
 		} while ((info = info->ai_next) != NULL);
 		freeaddrinfo(infosave);
+		if (bound == 0) {
+			throw Error(S + "socket for " + name + " " + port + " failed: " + get_strerror(skipped_err));
+		}
 		return 0;
 	}
 

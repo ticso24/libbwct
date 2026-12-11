@@ -251,13 +251,26 @@ namespace bwct
 		ln = strlen(get_data());
 	}
 
+	// shortest representation that reads back as the same double,
+	// "%.100G" printed the exact binary value (0.1 -> 0.1000000000000000055511...)
+	static void
+	format_double(char* buf, size_t len, double val)
+	{
+		for (int prec = 15; prec <= 17; prec++) {
+			snprintf(buf, len, "%.*G", prec, val);
+			if (prec == 17 || std::isnan(val) || strtod(buf, NULL) == val) {
+				return;
+			}
+		}
+	}
+
 	String::String(double rhs)
 	{
 		data = NULL;
 		udata = NULL;
 		buflen = directsize;
-		bufsize(1024);
-		sprintf(get_data(), "%.100G", rhs);
+		bufsize(32);
+		format_double(get_data(), 32, rhs);
 		ln = strlen(get_data());
 	}
 
@@ -499,8 +512,8 @@ namespace bwct
 	const String&
 	String::operator= (double rhs)
 	{
-		bufsize(1024);
-		sprintf(get_data(), "%.100G", rhs);
+		bufsize(32);
+		format_double(get_data(), 32, rhs);
 		ln = strlen(get_data());
 		return *this;
 	}
@@ -1475,6 +1488,9 @@ namespace bwct
 	String::re_subst(const String& re)
 	{
 		String ret;
+		// the implementation below is unfinished and disabled,
+		// silently returning an empty string would hide that from the caller
+		throw Error("String::re_subst is not implemented");
 #ifdef no_yet
 		regex_t rx;
 		int res;
@@ -1491,7 +1507,7 @@ namespace bwct
 
 		res = regcomp(&rx, lh.c_str(), REG_EXTENDED);
 		if (res != 0) {
-			std::unique_ptr<char> error(new char[err_bufsize]);
+			std::unique_ptr<char[]> error(new char[err_bufsize]);
 			regerror(res, &rx, error.get(), err_bufsize);
 			//regfree(&rx);
 			throw Error(String(error.get()));
@@ -1505,7 +1521,7 @@ namespace bwct
 		}
 
 		if (res != 0) {
-			std::unique_ptr<char> error(new char[err_bufsize]);
+			std::unique_ptr<char[]> error(new char[err_bufsize]);
 			regerror(res, &rx, error.get(), err_bufsize);
 			regfree(&rx);
 			throw Error(String(error.get()));
@@ -1587,7 +1603,7 @@ namespace bwct
 		//log(S + "compare " + *this + " with " + re);
 		res = regcomp(&rx, re.c_str(), REG_EXTENDED);
 		if (res != 0) {
-			std::unique_ptr<char> error(new char[err_bufsize]);
+			std::unique_ptr<char[]> error(new char[err_bufsize]);
 			regerror(res, &rx, error.get(), err_bufsize);
 			//regfree(&rx);
 			throw Error(String(error.get()));
@@ -1596,7 +1612,7 @@ namespace bwct
 		pmatch.rm_eo = ln;
 		res = regexec(&rx, get_data(), 0, &pmatch, 0);
 		if (res != 0 && res != REG_NOMATCH) {
-			std::unique_ptr<char> error(new char[err_bufsize]);
+			std::unique_ptr<char[]> error(new char[err_bufsize]);
 			regerror(res, &rx, error.get(), err_bufsize);
 			regfree(&rx);
 			throw Error(String(error.get()));

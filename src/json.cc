@@ -143,6 +143,46 @@ namespace bwct
 		}
 	}
 
+	// JSON number grammar (RFC 8259): -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?
+	static bool
+	json_number_valid(const char* p)
+	{
+		if (*p == '-') {
+			p++;
+		}
+		if (*p == '0') {
+			p++;
+		} else if (*p >= '1' && *p <= '9') {
+			while (*p >= '0' && *p <= '9') {
+				p++;
+			}
+		} else {
+			return false;
+		}
+		if (*p == '.') {
+			p++;
+			if (!(*p >= '0' && *p <= '9')) {
+				return false;
+			}
+			while (*p >= '0' && *p <= '9') {
+				p++;
+			}
+		}
+		if (*p == 'e' || *p == 'E') {
+			p++;
+			if (*p == '+' || *p == '-') {
+				p++;
+			}
+			if (!(*p >= '0' && *p <= '9')) {
+				return false;
+			}
+			while (*p >= '0' && *p <= '9') {
+				p++;
+			}
+		}
+		return (*p == '\0');
+	}
+
 	String
 	JSON::parsestring(Parserargs& args)
 	{
@@ -261,6 +301,12 @@ namespace bwct
 								TError(parseerrormsg("high surrogate without following low surrogate error", args));
 							}
 							hval = 0x10000 + (((hval & 0x3ff) << 10) | (lval & 0x3ff));
+						} else if ((hval & 0xfc00) == 0xdc00) {
+							// a low surrogate without high surrogate is no valid code point
+							TError(parseerrormsg("low surrogate without high surrogate error", args));
+						} else if (hval == 0) {
+							// String is NUL terminated, an embedded NUL would cut the value
+							TError(parseerrormsg("\\u0000 is not supported error", args));
 						}
 						ret.add_uint32(hval);
 					}
@@ -493,9 +539,8 @@ namespace bwct
 					// neither a number nor any other known token
 					TError(parseerrormsg("Unexpected character", args));
 				}
-				char *p_end;
-				std::strtod(val.c_str(), &p_end);
-				if (*p_end != 0) {
+				// strtod() also accepts "+1", "1." and ".5", JSON does not
+				if (!json_number_valid(val.c_str())) {
 				    TError(parseerrormsg("Not a number", args));
 				}
 #ifdef WITH_VARIANT
@@ -741,7 +786,11 @@ namespace bwct
 	JSON::operator=(const JSON& rh)
 	{
 #ifdef WITH_VARIANT
-		data = rh.data;
+		// rh may live inside our own tree (j = j["a"], j = std::move(j["a"].get_array())),
+		// so build the new value first: assigning to data destroys the old tree
+		// (std::variant copies a bool directly into the destroyed storage)
+		auto tmp = rh.data;
+		data = std::move(tmp);
 #else
 		clear();
 		type = rh.type;
@@ -776,7 +825,10 @@ namespace bwct
 	JSON::operator=(JSON&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
-		data = std::move(rh.data);
+		// rh may live inside our own tree (j = j["a"], j = std::move(j["a"].get_array())),
+		// so build the new value first: assigning to data destroys the old tree
+		auto tmp = std::move(rh.data);
+		data = std::move(tmp);
 #else
 		clear();
 		type = rh.type;
@@ -818,7 +870,10 @@ namespace bwct
 	JSON::operator=(const char* rh)
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::string>(rh);
+		// rh may live inside our own tree (j = j["a"], j = std::move(j["a"].get_array())),
+		// so build the new value first: assigning to data destroys the old tree
+		String tmp(rh);
+		data.emplace<(int)Type::string>(std::move(tmp));
 #else
 		clear();
 		type = Type::string;
@@ -832,7 +887,10 @@ namespace bwct
 	JSON::operator=(const String& rh)
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::string>(rh);
+		// rh may live inside our own tree (j = j["a"], j = std::move(j["a"].get_array())),
+		// so build the new value first: assigning to data destroys the old tree
+		String tmp(rh);
+		data.emplace<(int)Type::string>(std::move(tmp));
 #else
 		clear();
 		type = Type::string;
@@ -846,7 +904,8 @@ namespace bwct
 	JSON::operator=(String&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::string>(std::move(rh));
+		String tmp(std::move(rh));
+		data.emplace<(int)Type::string>(std::move(tmp));
 #else
 		clear();
 		type = Type::string;
@@ -874,7 +933,8 @@ namespace bwct
 	JSON::operator=(const Array<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::array>(rh);
+		Array<JSON> tmp(rh);
+		data.emplace<(int)Type::array>(std::move(tmp));
 #else
 		clear();
 		type = Type::array;
@@ -888,7 +948,8 @@ namespace bwct
 	JSON::operator=(Array<JSON>&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::array>(std::move(rh));
+		Array<JSON> tmp(std::move(rh));
+		data.emplace<(int)Type::array>(std::move(tmp));
 #else
 		clear();
 		type = Type::array;
@@ -902,7 +963,8 @@ namespace bwct
 	JSON::operator=(const AArray<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::object>(rh);
+		AArray<JSON> tmp(rh);
+		data.emplace<(int)Type::object>(std::move(tmp));
 #else
 		clear();
 		type = Type::object;
@@ -916,7 +978,8 @@ namespace bwct
 	JSON::operator=(AArray<JSON>&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
-		data.emplace<(int)Type::object>(std::move(rh));
+		AArray<JSON> tmp(std::move(rh));
+		data.emplace<(int)Type::object>(std::move(tmp));
 #else
 		clear();
 		type = Type::object;

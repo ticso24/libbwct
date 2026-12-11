@@ -160,7 +160,9 @@ namespace bwct
 								if ((n - nleft) != 0) {
 									return (n - nleft);
 								}
-								return(0);
+								// an SSL error is not EOF, report it as read error
+								errno = EIO;
+								return(-1);
 							}
 						}
 					} else {
@@ -175,7 +177,11 @@ namespace bwct
 					if ((nread = microread(ptr, nleft)) < 0) {
 						if (sc == NULL) {
 							if (errno != EAGAIN && errno != EINTR) {
-								return((n - nleft) + nread);
+								// nread is -1 here, report the data we already have
+								if ((n - nleft) != 0) {
+									return (n - nleft);
+								}
+								return(nread);
 							}
 							waitread();
 						} else {
@@ -198,7 +204,9 @@ namespace bwct
 								if ((n - nleft) != 0) {
 									return (n - nleft);
 								}
-								return(0);
+								// an SSL error is not EOF, report it as read error
+								errno = EIO;
+								return(-1);
 							}
 						}
 					} else {
@@ -268,6 +276,10 @@ namespace bwct
 
 		ssize_t bytesprocessed = 0;
 		std::unique_ptr<char[]> buf(new char[BUFSIZE]);
+		// Net::sendfile() always sends the whole file from offset 0, do the same
+		if (infile.lseek(0, SEEK_SET) < 0) {
+			throw Error(S + "sendfile: lseek failed: " + get_strerror(errno));
+		}
 		while ((bytesread = infile.read(buf.get(), BUFSIZE)) > 0) {
 			bytessend = write(buf.get(), bytesread);
 			if (bytessend != bytesread) {
@@ -390,9 +402,14 @@ namespace bwct
 		}
 		std::unique_ptr<char[]> buf(new char[256]);
 		if (X509_NAME_get_text_by_NID(X509_get_subject_name(x509),
-		    NID_commonName, buf.get(), 256) <= 0)
-			throw Error(String("SSL: Error connecting on socket: ") +
-			    ssl_errstr(ERR_get_error()));
+		    NID_commonName, buf.get(), 256) <= 0) {
+			// current certificates may carry their names in the
+			// subjectAltName only, the host check (SSL_set1_host) covers
+			// those, the CN is just informational: keep the peername
+			ERR_clear_error();
+			syslog(LOG_INFO, "SSL: certificate without CN");
+			return;
+		}
 		syslog(LOG_INFO, "SSL: Certname %s", buf.get());
 #ifdef BWCT_DEBUG
 		if (peername != buf.get())
@@ -908,6 +925,10 @@ namespace bwct
 				BIO_free_all(bcont);
 			if (res != 1)
 				throw Error("failed to verify signed message");
+			// do not silently cut the result to the callers buffer
+			if (BIO_ctrl_pending(bout) > (size_t)outsize)
+				throw Error(S + "PKCS7: result (" + (int64_t)BIO_ctrl_pending(bout) +
+				    " bytes) does not fit into the buffer (" + (int64_t)outsize + " bytes)");
 			int ret = BIO_read(bout, out, outsize);
 			BIO_free_all(bin);
 			BIO_free_all(bout);
@@ -948,6 +969,10 @@ namespace bwct
 			PKCS7_free(pkcs7);
 			if (res != 1)
 				throw Error("failed to sign message");
+			// do not silently cut the result to the callers buffer
+			if (BIO_ctrl_pending(bout) > (size_t)outsize)
+				throw Error(S + "PKCS7: result (" + (int64_t)BIO_ctrl_pending(bout) +
+				    " bytes) does not fit into the buffer (" + (int64_t)outsize + " bytes)");
 			int ret = BIO_read(bout, out, outsize);
 			BIO_free_all(bin);
 			BIO_free_all(bout);
