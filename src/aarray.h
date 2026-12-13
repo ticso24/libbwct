@@ -175,7 +175,7 @@ namespace bwct
 		iterator erase(const_iterator pos);
 		iterator erase(iterator first, iterator last);
 		iterator erase(const_iterator first, const_iterator last);
-		bool empty() noexcept;
+		[[nodiscard]] bool empty() noexcept;
 		T& at(const K& key);
 		const T& at(const K& key) const;
 		T& operator[](const K& key);
@@ -183,7 +183,7 @@ namespace bwct
 		const AArray<T, K, buckets>& operator=(const AArray<T, K, buckets>& rhs);
 		const AArray<T, K, buckets>& operator=(AArray<T, K, buckets>&& rhs) noexcept;
 		const AArray<T, K, buckets>& operator=(std::initializer_list<std::pair<K, T>> ilist);
-		bool exists(const K& key) const noexcept;
+		[[nodiscard]] bool exists(const K& key) const noexcept;
 		T* getexistingptr(const K& key) noexcept;
 		Array<K> getkeys(bool sorted = false) const;
 		Array<K> getfiltkeys(bool (*func) (const T&), bool sorted = false) const;

@@ -91,7 +91,9 @@ namespace bwct
 					// remaining request is smaller than buffersize, so try to fill the buffer in one go
 					if ((nread = microread(readbuf, sizeof(readbuf))) < 0) {
 						if (errno != EAGAIN && errno != EINTR) {
-							return(nread);
+							// report what has been read so far (errno stays set),
+							// -1 only if nothing was read, like writen()
+							return (nleft < n) ? (ssize_t)(n - nleft) : nread;
 						}
 						waitread();
 					} else {
@@ -105,7 +107,9 @@ namespace bwct
 					// remaining request is bigger than buffer, so directly read into caller memory
 					if ((nread = microread(ptr, nleft)) < 0) {
 						if (errno != EAGAIN && errno != EINTR) {
-							return(nread);
+							// report what has been read so far (errno stays set),
+							// -1 only if nothing was read, like writen()
+							return (nleft < n) ? (ssize_t)(n - nleft) : nread;
 						}
 						waitread();
 					} else {

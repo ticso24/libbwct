@@ -88,14 +88,31 @@ namespace bwct
 	}
 
 #ifdef HAVE_OPENSSL
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+	// one-shot digest with the EVP API, the MD5_*/SHA1_* functions
+	// are deprecated since OpenSSL 3.0
+	static void
+	digest(const EVP_MD* md, const void* data, size_t length, unsigned char* out)
+	{
+		if (EVP_Digest(data, length, out, NULL, md, NULL) != 1) {
+			// e.g. MD5 in an OpenSSL FIPS configuration
+			throw Error(S + "EVP_Digest failed: " + ERR_error_string(ERR_get_error(), NULL));
+		}
+	}
+#endif
+
 	MD5_Hash
 	getMD5(void* data, size_t length)
 	{
 		class MD5_Hash hash;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+		digest(EVP_md5(), data, length, hash.buf);
+#else
 		MD5_CTX context;
 		MD5_Init(&context);
 		MD5_Update(&context, data, length);
 		MD5_Final(hash.buf, &context);
+#endif
 		return hash;
 	}
 
@@ -103,10 +120,14 @@ namespace bwct
 	getMD5(const String& data)
 	{
 		class MD5_Hash hash;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+		digest(EVP_md5(), data.c_str(), data.length(), hash.buf);
+#else
 		MD5_CTX context;
 		MD5_Init(&context);
 		MD5_Update(&context, data.c_str(), data.length());
 		MD5_Final(hash.buf, &context);
+#endif
 		return hash;
 	}
 
@@ -134,10 +155,14 @@ namespace bwct
 	getSHA1(void* data, size_t length)
 	{
 		class SHA1_Hash hash;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+		digest(EVP_sha1(), data, length, hash.buf);
+#else
 		SHA_CTX context;
 		SHA1_Init(&context);
 		SHA1_Update(&context, data, length);
 		SHA1_Final(hash.buf, &context);
+#endif
 		return hash;
 	}
 
@@ -145,10 +170,14 @@ namespace bwct
 	getSHA1(const String& data)
 	{
 		class SHA1_Hash hash;
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+		digest(EVP_sha1(), data.c_str(), data.length(), hash.buf);
+#else
 		SHA_CTX context;
 		SHA1_Init(&context);
 		SHA1_Update(&context, data.c_str(), data.length());
 		SHA1_Final(hash.buf, &context);
+#endif
 		return hash;
 	}
 
@@ -172,7 +201,27 @@ namespace bwct
 		return ret;
 	}
 
-#if OPENSSL_VERSION_NUMBER < 0x10100000L
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+	String
+	get_strhmac256(const String& key, const String& data)
+	{
+		// the one-shot HMAC() exists in all OpenSSL versions and LibreSSL,
+		// the HMAC_CTX functions are deprecated since OpenSSL 3.0
+		unsigned char res[EVP_MAX_MD_SIZE];
+		unsigned int len = 0;
+		if (HMAC(EVP_sha256(), key.c_str(), key.length(), (const unsigned char*)data.c_str(),
+		    data.length(), res, &len) == NULL) {
+			throw Error(S + "HMAC failed: " + ERR_error_string(ERR_get_error(), NULL));
+		}
+		String ret;
+		for (unsigned int h = 0; h != len; h++) {
+			String hex;
+			hex.printf("%02x", (unsigned int)res[h]);
+			ret += hex;
+		}
+		return ret;
+	}
+#elif OPENSSL_VERSION_NUMBER < 0x10100000L
 	String
 	get_strhmac256(const String& key, const String& data)
 	{

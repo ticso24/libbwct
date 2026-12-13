@@ -192,7 +192,7 @@ namespace bwct
 		const T& operator[](const int i) const;
 		int getsize() noexcept;
 		T& getlast();
-		int indexof(T value) noexcept;
+		[[nodiscard]] int indexof(T value) noexcept;
 		void clear() noexcept;
 		void pop_back() noexcept;
 		void pop_front() noexcept;

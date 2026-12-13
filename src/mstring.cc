@@ -714,21 +714,49 @@ namespace bwct
 		return udata;
 	}
 
+	bool
+	String::is_valid_utf8() const noexcept
+	{
+		const char* p = c_str();
+		const char* end = p + length();
+		while (p < end) {
+			if ((uint8_t)*p < 0x80) {
+				p++;
+				continue;
+			}
+			// utf8_seq() gives a length of 1 only for ASCII or an invalid byte
+			size_t n = utf8_seq(p, end, NULL);
+			if (n == 1) {
+				return false;
+			}
+			p += n;
+		}
+		return true;
+	}
+
 	void
 	String::add_uint32(uint32_t data)
 	{
-		cassert(data != 0x00);
+		if (data == 0x00) {
+			// would terminate the C string
+			throw Error("add_uint32: NUL character not allowed");
+		}
+		if ((data >= 0xd800 && data <= 0xdfff) || data >= 0x110000) {
+			// UTF-16 surrogates and values above the RFC3629 limit
+			// have no valid UTF-8 encoding
+			data = u_replacement;
+		}
 		if (data < 0x80) {
 			push_back(data & 0x7f);
 		} else if (data < 0x0800) {
 			push_back(0xc0 + ((data >> 6) & 0x1f));
 			push_back(0x80 + (((data >> 0) & 0x3f)));
 		} else if (data < 0x10000) {
-			push_back(0xe0 + ((data >> 12) & 0x1f));
+			push_back(0xe0 + ((data >> 12) & 0x0f));
 			push_back(0x80 + (((data >> 6) & 0x3f)));
 			push_back(0x80 + (((data >> 0) & 0x3f)));
-		} else if (data < 0x110000) { // RFC3629 limit
-			push_back(0xf0 + ((data >> 18) & 0x0f));
+		} else {
+			push_back(0xf0 + ((data >> 18) & 0x07));
 			push_back(0x80 + (((data >> 12) & 0x3f)));
 			push_back(0x80 + (((data >> 6) & 0x3f)));
 			push_back(0x80 + (((data >> 0) & 0x3f)));

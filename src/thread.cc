@@ -13,13 +13,20 @@
 namespace bwct
 {
 
+	// the Thread object of the calling thread, set in starthelp()
+	static thread_local Thread *current_thread = NULL;
+
 	Thread::Thread()
 	{
 		id = 0;
+		joinable = false;
+		started = false;
 	}
 
 	Thread::~Thread()
 	{
+		// a running joinable thread still uses this object
+		abort_assert(!joinable || !started);
 	}
 
 	void
@@ -31,8 +38,8 @@ namespace bwct
 	void
 	Thread::terminate()
 	{
-		// threads are always created detached (see start()), joining one is undefined
-		// the cancelled thread deletes its object itself via starthelp()
+		// a cancelled detached thread deletes its object itself via starthelp(),
+		// a cancelled joinable thread must still be joined (join() returns PTHREAD_CANCELED)
 		if (id != 0) {
 			pthread_cancel(id);
 		}
@@ -41,19 +48,30 @@ namespace bwct
 	void *
 	Thread::starthelp(void *data)
 	{
-		// set the id from inside the thread, the creator must not touch the object anymore
-		((Thread*)data)->id = pthread_self();
-		if (!((Thread*)data)->startname.empty()) {
-			setthreadname(((Thread*)data)->startname);
+		Thread *thr = (Thread*)data;
+		// for a joinable thread the object stays valid until join() returned
+		const bool detached = !thr->joinable;
+		current_thread = thr;
+		if (detached) {
+			// set the id from inside the thread, the creator must not touch the object anymore
+			thr->id = pthread_self();
 		}
+		// for joinable threads pthread_create() sets the id
+		if (!thr->startname.empty()) {
+			setthreadname(thr->startname);
+		}
+		thr->retvalue = NULL;
 		try {
-			((Thread*)data)->threadstart();
+			thr->retvalue = thr->threadstart();
 #ifdef __GLIBCXX__
 		} catch (abi::__forced_unwind&) {
 			// pthread_cancel() (terminate()) unwinds the stack with this
 			// exception, it must be rethrown, otherwise glibc aborts the process
-			((Thread*)data)->threadend();
-			delete ((Thread*)data);
+			thr->threadend();
+			current_thread = NULL;
+			if (detached) {
+				delete thr;
+			}
 			throw;
 #endif
 		} catch (std::exception& e) {
@@ -62,10 +80,13 @@ namespace bwct
 		} catch (...) {
 			syslog(LOG_DEBUG, "exception");
 		}
-		((Thread*)data)->threadend();
-		delete ((Thread*)data);
-	//	pthread_exit(NULL);
-		return NULL;
+		thr->threadend();
+		current_thread = NULL;
+		if (detached) {
+			delete thr;
+			return NULL;
+		}
+		return thr->retvalue;
 	}
 
 	void
@@ -73,6 +94,9 @@ namespace bwct
 	{
 
 		cassert(id == 0);
+		if (joinable && started) {
+			throw Error("thread already started");
+		}
 		pthread_attr_t thread_attr;
 		int s;
 		size_t tmp_size=0;
@@ -86,16 +110,28 @@ namespace bwct
 		tmp_size = 1ULL * 1024 * 1024;
 		s = pthread_attr_setguardsize(&thread_attr , tmp_size);
 		cassert(s == 0);
-		// Create the thread detached: starthelp() deletes this object when the
-		// thread ends, which may happen before pthread_create() returns, so we
-		// must not touch any member after a successful pthread_create().
-		// TODO make detaching an optional attribute
-		s = pthread_attr_setdetachstate(&thread_attr, PTHREAD_CREATE_DETACHED);
-		cassert(s == 0);
-		pthread_t tid;
-		if (pthread_create(&tid, &thread_attr, starthelp, this) != 0) {
-			pthread_attr_destroy(&thread_attr);
-			throw Error("creating thread failed");
+		if (joinable) {
+			// the object lives until join(), pthread_create() sets the id
+			s = pthread_attr_setdetachstate(&thread_attr, PTHREAD_CREATE_JOINABLE);
+			cassert(s == 0);
+			started = true;
+			if (pthread_create(&id, &thread_attr, starthelp, this) != 0) {
+				started = false;
+				id = 0;
+				pthread_attr_destroy(&thread_attr);
+				throw Error("creating thread failed");
+			}
+		} else {
+			// Create the thread detached: starthelp() deletes this object when the
+			// thread ends, which may happen before pthread_create() returns, so we
+			// must not touch any member after a successful pthread_create().
+			s = pthread_attr_setdetachstate(&thread_attr, PTHREAD_CREATE_DETACHED);
+			cassert(s == 0);
+			pthread_t tid;
+			if (pthread_create(&tid, &thread_attr, starthelp, this) != 0) {
+				pthread_attr_destroy(&thread_attr);
+				throw Error("creating thread failed");
+			}
 		}
 		pthread_attr_destroy(&thread_attr);
 	}
@@ -104,39 +140,86 @@ namespace bwct
 	Thread::atforkwipe()
 	{
 		id = 0;
+		started = false;
+	}
+
+	void
+	Thread::setjoinable(bool njoinable)
+	{
+		// for a detached thread the object may already be gone after start()
+		if (started) {
+			throw Error("setjoinable() after start()");
+		}
+		joinable = njoinable;
+	}
+
+	bool
+	Thread::isjoinable() const
+	{
+		return joinable;
 	}
 
 	void
 	Thread::setname(const String& name)
 	{
-		// id is only valid inside the running thread: it is set by the new
-		// thread itself and the object is deleted when the thread ends, so
-		// another thread must not use it after start()
-		if (id == 0) {
-			// not started yet, the new thread sets its name in starthelp()
-			startname = name;
-		} else {
-			cassert(pthread_equal(id, pthread_self()));
+		if (current_thread == this) {
+			// called by the thread itself
 			setthreadname(name);
+		} else if (joinable && started) {
+			// the object and its id stay valid until join()
+			setthreadname(id, name);
+		} else {
+			// Not started yet, the new thread sets its name in starthelp().
+			// A started detached thread may already have deleted this object,
+			// so only the thread itself may name it.
+			cassert(joinable || id == 0);
+			startname = name;
 		}
 	}
 
-	void
+	void *
 	Thread::join()
 	{
-		// threads are always started detached (see start()), so they can't be joined
-		throw Error("joining a detached thread is not supported");
+		if (!joinable) {
+			// a detached thread deletes its object itself when it ends
+			throw Error("joining a detached thread is not supported");
+		}
+		if (!started) {
+			throw Error("joining a thread that is not running");
+		}
+		if (current_thread == this) {
+			throw Error("a thread can't join itself");
+		}
+		void *ret = NULL;
+		int err = pthread_join(id, &ret);
+		if (err != 0) {
+			throw Error(S + "pthread_join failed: " + strerror(err));
+		}
+		id = 0;
+		started = false;
+		return ret;
 	}
 
 	void
 	setthreadname(const String& name)
 	{
-#ifdef __linux__
+		setthreadname(pthread_self(), name);
+	}
+
+	void
+	setthreadname(pthread_t tid, const String& name)
+	{
+#if defined(__linux__)
 		// Linux allows at most 15 characters, a longer name fails with ERANGE
 		String shortname = (name.length() > 15) ? name.cut(0, 14) : name;
-		pthread_setname_np(pthread_self(), shortname.c_str());
+		pthread_setname_np(tid, shortname.c_str());
+#elif defined(__APPLE__)
+		// macOS can only name the calling thread
+		if (pthread_equal(tid, pthread_self())) {
+			pthread_setname_np(name.c_str());
+		}
 #else
-		pthread_setname_np(pthread_self(), name.c_str());
+		pthread_setname_np(tid, name.c_str());
 #endif
 	}
 
@@ -146,9 +229,16 @@ namespace bwct
 		int ret;
 		mtx.locked = false;
 		struct timespec ts;
-		clock_gettime(CLOCK_REALTIME_FAST, &ts);
+#ifdef __APPLE__
+		ts.tv_sec = timeout;
+		ts.tv_nsec = 0;
+		ret = pthread_cond_timedwait_relative_np(&cv, &mtx.mutex, &ts);
+#else
+		// the condition variable uses CLOCK_MONOTONIC, see CV::CV()
+		clock_gettime(CLOCK_MONOTONIC, &ts);
 		ts.tv_sec += timeout;
 		ret = pthread_cond_timedwait(&cv, &mtx.mutex, &ts);
+#endif
 		mtx.locked = true;
 		return ret;
 	}

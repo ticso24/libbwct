@@ -30,6 +30,10 @@ namespace bwct
 		pthread_t id;
 		// set by setname() before start(), applied by the new thread itself
 		String startname;
+		// see setjoinable()
+		bool joinable;
+		// written by the creator only, valid for joinable threads
+		bool started;
 		Thread(Thread&& src) = delete;
 		void detach();
 		virtual void threadend() = 0;
@@ -42,12 +46,21 @@ namespace bwct
 		Thread& operator=(const Thread& cpy) = delete;
 		Thread& operator=(const Thread&& cpy) = delete;
 		virtual void start();
-		void join();
+		// Threads are detached by default and delete themselves when they end.
+		// A joinable thread (setjoinable(true) before start()) does not delete
+		// itself: the owner must call join() and then delete the object, which
+		// needs a public destructor in the derived class.
+		void setjoinable(bool njoinable = true);
+		[[nodiscard]] bool isjoinable() const;
+		// waits for a joinable thread, returns the value of threadstart() or
+		// PTHREAD_CANCELED after terminate(), the thread can be started again
+		void *join();
 		void atforkwipe();
 		void setname(const String& name);
 	};
 
 	void setthreadname(const String& name);
+	void setthreadname(pthread_t tid, const String& name);
 
 	class Mutex : public Base {
 	private:
@@ -66,7 +79,7 @@ namespace bwct
 			Guard(const Guard&) = delete;
 			Guard& operator=(const Guard&) = delete;
 			void lock();
-			int trylock();
+			[[nodiscard]] int trylock();
 			void unlock();
 			bool islocked();
 		};
@@ -78,7 +91,7 @@ namespace bwct
 		Mutex(const Mutex &src) = delete;
 		Mutex& operator=(const Mutex &src) = delete;
 		int lock();
-		int trylock();
+		[[nodiscard]] int trylock();
 		int unlock();
 		bool islocked();
 		void setdead();
@@ -117,8 +130,8 @@ namespace bwct
 			Guard& operator=(const Guard&) = delete;
 			void rdlock();
 			void wrlock();
-			int tryrdlock();
-			int trywrlock();
+			[[nodiscard]] int tryrdlock();
+			[[nodiscard]] int trywrlock();
 			void unlock();
 			bool islocked();
 		};
@@ -130,8 +143,8 @@ namespace bwct
 		void rdlock();
 		void wrlock();
 		void unlock();
-		int tryrdlock();
-		int trywrlock();
+		[[nodiscard]] int tryrdlock();
+		[[nodiscard]] int trywrlock();
 	};
 
 	class cyclic : public Thread {
@@ -295,7 +308,17 @@ namespace bwct
 	inline
 	CV::CV()
 	{
+#ifdef __APPLE__
+		// no pthread_condattr_setclock(), wait() uses a relative timeout
 		pthread_cond_init(&cv, NULL);
+#else
+		// timeouts must not change with the wall clock (NTP, settimeofday)
+		pthread_condattr_t attr;
+		pthread_condattr_init(&attr);
+		pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+		pthread_cond_init(&cv, &attr);
+		pthread_condattr_destroy(&attr);
+#endif
 	}
 
 	inline

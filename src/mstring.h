@@ -386,7 +386,10 @@ namespace bwct
 		size_t length() const {
 			return ln;
 		}
-		size_t u_length() const;
+		[[nodiscard]] size_t u_length() const;
+		// true if the String is well-formed UTF-8 (RFC 3629): no invalid or
+		// truncated sequences, overlong forms, surrogates or values above U+10FFFF
+		[[nodiscard]] bool is_valid_utf8() const noexcept;
 		const char *c_str() const noexcept {
 			return get_data();
 		}
@@ -449,7 +452,7 @@ namespace bwct
 		String trimstart(const char value) const;
 		String trimend(const char value) const;
 		void resize(size_t rhs);
-		bool empty() const noexcept {
+		[[nodiscard]] bool empty() const noexcept {
 			return (ln == 0);
 		}
 		void clear(void) noexcept {
@@ -457,27 +460,27 @@ namespace bwct
 		}
 		void lower() noexcept;
 		void upper() noexcept;
-		bool strncmp(const String &rhs, size_t len) const noexcept;
-		bool strncmp(const String &rhs) const noexcept;
-		bool strncmp(const char *rhs) const noexcept;
-		bool strncmp(int64_t frompos, const String &rhs) const;
+		[[nodiscard]] bool strncmp(const String &rhs, size_t len) const noexcept;
+		[[nodiscard]] bool strncmp(const String &rhs) const noexcept;
+		[[nodiscard]] bool strncmp(const char *rhs) const noexcept;
+		[[nodiscard]] bool strncmp(int64_t frompos, const String &rhs) const;
 		bool replacefirst(const String &search, const String &replace);
-		bool contains(const String &rhs) const noexcept;
+		[[nodiscard]] bool contains(const String &rhs) const noexcept;
 		int replace(const String &search, const String &replace);
-		String cut(size_t begin, ssize_t end = -1) const;
+		[[nodiscard]] String cut(size_t begin, ssize_t end = -1) const;
 		// like cut(), but begin and end count code points (see u_iterator)
-		String u_cut(size_t begin, ssize_t end = -1) const;
-		Array<String> split(String delim) const;
-		Array<String> split(String delim, int64_t len) const;
-		Array<String> strsplit(String delim) const;
-		Array<String> CSVsplit() const;
+		[[nodiscard]] String u_cut(size_t begin, ssize_t end = -1) const;
+		[[nodiscard]] Array<String> split(String delim) const;
+		[[nodiscard]] Array<String> split(String delim, int64_t len) const;
+		[[nodiscard]] Array<String> strsplit(String delim) const;
+		[[nodiscard]] Array<String> CSVsplit() const;
 		Array<String> linesplit() const;
 		long long getll() const noexcept;
 		double getd() const noexcept;
 		String re_subst(const String& re);
-		bool re_comp(const String& re) const;
+		[[nodiscard]] bool re_comp(const String& re) const;
 		String printf(const char* format, ...) __attribute__((format(printf, 2, 3)));
-		bool is_numeric() noexcept;
+		[[nodiscard]] bool is_numeric() noexcept;
 		void reverse();
 		const char& operator[](const size_t i) const;
 		char& operator[](const size_t i);

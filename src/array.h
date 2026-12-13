@@ -208,7 +208,7 @@ namespace bwct
 		Array<T>& operator<<(T &&rh);
 		Array<T>& operator<<(const Array<T> &rh);
 		Array<T>& operator<<(Array<T> &&rh);
-		bool exists(const int i) const noexcept;
+		[[nodiscard]] bool exists(const int i) const noexcept;
 		int getsize() noexcept;
 		T& getlast();
 		T merge(const T& separator);
@@ -219,7 +219,7 @@ namespace bwct
 		void sort();
 		void sort(int (*func) (const T**, const T**));
 		void shuffle();
-		int indexof(T &value) const noexcept;
+		[[nodiscard]] int indexof(T &value) const noexcept;
 		String tinfo() const;
 	};
 
