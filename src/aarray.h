@@ -49,6 +49,11 @@ namespace bwct
 		};
 		Elem* elems[buckets];
 		static constexpr int getbucket(uint32_t h) noexcept;
+		// the element with key, NULL if there is none; bucket is set always
+		Elem* findelem(const K& key, int& bucket) const noexcept;
+		// the link to the element with key, or the empty link at the end of
+		// its bucket, where a new element goes (keeps the iteration order)
+		Elem** findslot(const K& key, int& bucket) noexcept;
 		// unlinks and deletes e from bucket b, no hashing or key compare
 		void erase_elem(Elem* e, size_t b) noexcept;
 		template <class TP>
@@ -136,6 +141,16 @@ namespace bwct
 
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
+		// the types the standard library expects, like std::unordered_map;
+		// size_type is int like size()
+		using key_type        = K;
+		using mapped_type     = T;
+		using size_type       = int;
+		using difference_type = std::ptrdiff_t;
+		using reference       = value_type&;
+		using const_reference = const value_type&;
+		using pointer         = value_type*;
+		using const_pointer   = const value_type*;
 
 		iterator begin() {
 			Elem* elem;
@@ -188,7 +203,7 @@ namespace bwct
 		iterator erase(const_iterator pos);
 		iterator erase(iterator first, iterator last);
 		iterator erase(const_iterator first, const_iterator last);
-		[[nodiscard]] bool empty() noexcept;
+		[[nodiscard]] bool empty() const noexcept;
 		T& at(const K& key);
 		const T& at(const K& key) const;
 		T& operator[](const K& key);
@@ -196,30 +211,68 @@ namespace bwct
 		const AArray<T, K, buckets>& operator=(const AArray<T, K, buckets>& rhs);
 		const AArray<T, K, buckets>& operator=(AArray<T, K, buckets>&& rhs) noexcept;
 		const AArray<T, K, buckets>& operator=(std::initializer_list<std::pair<K, T>> ilist);
-		[[nodiscard]] bool exists(const K& key) const noexcept;
+		[[deprecated("use contains()")]] [[nodiscard]] bool exists(const K& key) const noexcept;
+		[[nodiscard]] bool contains(const K& key) const noexcept;
+		// 1 or 0, like std::unordered_map
+		[[nodiscard]] size_type count(const K& key) const noexcept;
+		iterator find(const K& key) noexcept;
+		const_iterator find(const K& key) const noexcept;
 		T* getexistingptr(const K& key) noexcept;
 		Array<K> getkeys(bool sorted = false) const;
 		Array<K> getfiltkeys(bool (*func) (const T&), bool sorted = false) const;
 		// pointers to the elements, invalidated like iterators
 		Array<std::pair<const K*, T*>> getpairs(bool sorted = false);
 		Array<std::pair<const K*, const T*>> getpairs(bool sorted = false) const;
+		// like std::unordered_map: an existing value is kept, second is false
 		template <typename... Args>
-		void emplace(Args&&... args);
+		[[nodiscard]] std::pair<iterator, bool> emplace(Args&&... args);
+		template <typename... Args>
+		std::pair<iterator, bool> try_emplace(const K& key, Args&&... args);
+		template <typename... Args>
+		std::pair<iterator, bool> try_emplace(K&& key, Args&&... args);
+		// sets the value also for an existing key, second is true if inserted
+		template <class M>
+		std::pair<iterator, bool> insert_or_assign(const K& key, M&& obj);
+		template <class M>
+		std::pair<iterator, bool> insert_or_assign(K&& key, M&& obj);
+		void swap(AArray& other) noexcept;
+		friend void swap(AArray& a, AArray& b) noexcept {
+			a.swap(b);
+		}
+		// same keys with equal values
+		bool operator==(const AArray& rhs) const;
+		bool operator!=(const AArray& rhs) const {
+			return !(*this == rhs);
+		}
 		String tinfo() const;
-		int size() const {
+		// counts the elements, there is no stored size
+		int size() const noexcept {
 			int ret = 0;
-			for (auto& x: (*this)) {
-				++ret;
+			for (size_t i = 0; i < buckets; i++) {
+				for (Elem* e = elems[i]; e != NULL; e = e->next) {
+					++ret;
+				}
 			}
 			return ret;
 		}
-		// elements are key/value pairs, like std::unordered_map
-		iterator insert(const value_type& value);
-		iterator insert(value_type&& value );
-		iterator insert(const_iterator pos, const value_type& value);
-		iterator insert(const_iterator pos, value_type&& value );
+		size_type max_size() const noexcept {
+			return INT_MAX;
+		}
+		// elements are key/value pairs, like std::unordered_map: an existing
+		// value is kept, second is false then (see insert_or_assign())
+		[[nodiscard]] std::pair<iterator, bool> insert(const value_type& value);
+		[[nodiscard]] std::pair<iterator, bool> insert(value_type&& value);
+		// the hint is not needed, the iterator points to the new or existing element
+		[[nodiscard]] iterator insert(const_iterator hint, const value_type& value);
+		[[nodiscard]] iterator insert(const_iterator hint, value_type&& value);
 		template<class InputIt>
+		void insert(InputIt first, InputIt last);
+		void insert(std::initializer_list<value_type> ilist);
+		// not in std::unordered_map, these still overwrite existing values
+		template<class InputIt>
+		[[deprecated("use insert(first, last), it keeps existing values")]]
 		iterator insert(const_iterator pos, InputIt first, InputIt last);
+		[[deprecated("use insert(ilist), it keeps existing values")]]
 		iterator insert(const_iterator pos, std::initializer_list<value_type> ilist);
 	};
 
@@ -355,7 +408,7 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	bool
-	AArray<T, K, buckets>::empty() noexcept
+	AArray<T, K, buckets>::empty() const noexcept
 	{
 		for (size_t i = 0; i < buckets; i++) {
 			if (elems[i] != NULL) {
@@ -536,25 +589,155 @@ namespace bwct
 	}
 
 	template <class T, class K, size_t buckets>
+	typename AArray<T, K, buckets>::Elem*
+	AArray<T, K, buckets>::findelem(const K& key, int& bucket) const noexcept
+	{
+		bucket = getbucket(std::hash<K>{}(key));
+		Elem* e = elems[bucket];
+		while (e != NULL && !(e->data.first == key)) {
+			e = e->next;
+		}
+		return e;
+	}
+
+	template <class T, class K, size_t buckets>
+	typename AArray<T, K, buckets>::Elem**
+	AArray<T, K, buckets>::findslot(const K& key, int& bucket) noexcept
+	{
+		bucket = getbucket(std::hash<K>{}(key));
+		Elem** ep = &elems[bucket];
+		while (*ep != NULL && !((*ep)->data.first == key)) {
+			ep = &(*ep)->next;
+		}
+		return ep;
+	}
+
+	template <class T, class K, size_t buckets>
 	template <typename... Args>
-	void
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
 	AArray<T, K, buckets>::emplace(Args&&... args)
 	{
 		// non const key, so a new element can take it over by move
 		std::pair<K, T> tmp(std::forward<Args>(args)...);
-		auto h = std::hash<K>{}(tmp.first);
-		int bucket = getbucket(h);
-
-		Elem** ep = &elems[bucket];
-		while (*ep != NULL) {
-			if ((*ep)->data.first == tmp.first) {
-				// existing key: replace the value as before
-				(*ep)->data.second = std::move(tmp.second);
-				return;
-			}
-			ep = &(*ep)->next;
+		int bucket;
+		Elem** ep = findslot(tmp.first, bucket);
+		if (*ep != NULL) {
+			return std::make_pair(iterator(this, *ep, bucket), false);
 		}
 		*ep = new Elem(std::move(tmp));
+		return std::make_pair(iterator(this, *ep, bucket), true);
+	}
+
+	template <class T, class K, size_t buckets>
+	template <typename... Args>
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
+	AArray<T, K, buckets>::try_emplace(const K& key, Args&&... args)
+	{
+		int bucket;
+		Elem** ep = findslot(key, bucket);
+		if (*ep != NULL) {
+			return std::make_pair(iterator(this, *ep, bucket), false);
+		}
+		// the value is only constructed if the key is new
+		*ep = new Elem(std::piecewise_construct, std::forward_as_tuple(key),
+		    std::forward_as_tuple(std::forward<Args>(args)...));
+		return std::make_pair(iterator(this, *ep, bucket), true);
+	}
+
+	template <class T, class K, size_t buckets>
+	template <typename... Args>
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
+	AArray<T, K, buckets>::try_emplace(K&& key, Args&&... args)
+	{
+		int bucket;
+		Elem** ep = findslot(key, bucket);
+		if (*ep != NULL) {
+			return std::make_pair(iterator(this, *ep, bucket), false);
+		}
+		*ep = new Elem(std::piecewise_construct, std::forward_as_tuple(std::move(key)),
+		    std::forward_as_tuple(std::forward<Args>(args)...));
+		return std::make_pair(iterator(this, *ep, bucket), true);
+	}
+
+	template <class T, class K, size_t buckets>
+	template <class M>
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
+	AArray<T, K, buckets>::insert_or_assign(const K& key, M&& obj)
+	{
+		auto res = try_emplace(key, std::forward<M>(obj));
+		if (!res.second) {
+			res.first->second = std::forward<M>(obj);
+		}
+		return res;
+	}
+
+	template <class T, class K, size_t buckets>
+	template <class M>
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
+	AArray<T, K, buckets>::insert_or_assign(K&& key, M&& obj)
+	{
+		auto res = try_emplace(std::move(key), std::forward<M>(obj));
+		if (!res.second) {
+			res.first->second = std::forward<M>(obj);
+		}
+		return res;
+	}
+
+	template <class T, class K, size_t buckets>
+	typename AArray<T, K, buckets>::iterator
+	AArray<T, K, buckets>::find(const K& key) noexcept
+	{
+		int bucket;
+		Elem* e = findelem(key, bucket);
+		return (e != NULL) ? iterator(this, e, bucket) : end();
+	}
+
+	template <class T, class K, size_t buckets>
+	typename AArray<T, K, buckets>::const_iterator
+	AArray<T, K, buckets>::find(const K& key) const noexcept
+	{
+		int bucket;
+		Elem* e = findelem(key, bucket);
+		return (e != NULL) ? const_iterator(this, e, bucket) : cend();
+	}
+
+	template <class T, class K, size_t buckets>
+	bool
+	AArray<T, K, buckets>::contains(const K& key) const noexcept
+	{
+		int bucket;
+		return (findelem(key, bucket) != NULL);
+	}
+
+	template <class T, class K, size_t buckets>
+	typename AArray<T, K, buckets>::size_type
+	AArray<T, K, buckets>::count(const K& key) const noexcept
+	{
+		return contains(key) ? 1 : 0;
+	}
+
+	template <class T, class K, size_t buckets>
+	void
+	AArray<T, K, buckets>::swap(AArray& other) noexcept
+	{
+		for (size_t i = 0; i < buckets; i++) {
+			std::swap(elems[i], other.elems[i]);
+		}
+	}
+
+	template <class T, class K, size_t buckets>
+	bool
+	AArray<T, K, buckets>::operator==(const AArray& rhs) const
+	{
+		int num = 0;
+		for (const auto& x: *this) {
+			auto it = rhs.find(x.first);
+			if (it == rhs.end() || !(it->second == x.second)) {
+				return false;
+			}
+			num++;
+		}
+		return (num == rhs.size());
 	}
 
 	template <class T, class K, size_t buckets>
@@ -687,56 +870,49 @@ namespace bwct
 	}
 
 	template <class T, class K, size_t buckets>
-	typename AArray<T, K, buckets>::iterator
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
 	AArray<T, K, buckets>::insert(const value_type& value)
 	{
-		auto h = std::hash<K>{}(value.first);
-		int bucket = getbucket(h);
-
-		Elem** ep = &elems[bucket];
-		while (*ep != NULL) {
-			if ((*ep)->data.first == value.first) {
-				(*ep)->data.second = value.second;
-				return iterator(this, *ep, bucket);
-			}
-			ep = &(*ep)->next;
-		}
-		*ep = new Elem(value);
-		return iterator(this, *ep, bucket);
+		return try_emplace(value.first, value.second);
 	}
 
 	template <class T, class K, size_t buckets>
-	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(value_type&& value )
+	std::pair<typename AArray<T, K, buckets>::iterator, bool>
+	AArray<T, K, buckets>::insert(value_type&& value)
 	{
-		auto h = std::hash<K>{}(value.first);
-		int bucket = getbucket(h);
-
-		Elem** ep = &elems[bucket];
-		while (*ep != NULL) {
-			if ((*ep)->data.first == value.first) {
-				(*ep)->data.second = std::move(value.second);
-				return iterator(this, *ep, bucket);
-			}
-			ep = &(*ep)->next;
-		}
 		// the key of a value_type is const and gets copied, the value moved
-		*ep = new Elem(std::move(value));
-		return iterator(this, *ep, bucket);
+		return try_emplace(value.first, std::move(value.second));
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, const value_type& value)
+	AArray<T, K, buckets>::insert(const_iterator hint, const value_type& value)
 	{
-		return insert(value);
+		return try_emplace(value.first, value.second).first;
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, value_type&& value )
+	AArray<T, K, buckets>::insert(const_iterator hint, value_type&& value)
 	{
-		return insert(std::move(value));
+		return try_emplace(value.first, std::move(value.second)).first;
+	}
+
+	template <class T, class K, size_t buckets>
+	template<class InputIt>
+	void
+	AArray<T, K, buckets>::insert(InputIt first, InputIt last)
+	{
+		for (; first != last; ++first) {
+			try_emplace(first->first, first->second);
+		}
+	}
+
+	template <class T, class K, size_t buckets>
+	void
+	AArray<T, K, buckets>::insert(std::initializer_list<value_type> ilist)
+	{
+		insert(ilist.begin(), ilist.end());
 	}
 
 	template <class T, class K, size_t buckets>
@@ -745,8 +921,8 @@ namespace bwct
 	AArray<T, K, buckets>::insert(const_iterator pos, InputIt first, InputIt last)
 	{
 		iterator ret = end();
-		for(auto i = first; i != last; ++i) {
-			ret = insert(*i);
+		for (auto i = first; i != last; ++i) {
+			ret = insert_or_assign(i->first, i->second).first;
 		}
 		return ret;
 	}
@@ -756,8 +932,8 @@ namespace bwct
 	AArray<T, K, buckets>::insert(const_iterator pos, std::initializer_list<value_type> ilist)
 	{
 		iterator ret = end();
-		for(auto& x: ilist) {
-			ret = insert(x);
+		for (auto& x: ilist) {
+			ret = insert_or_assign(x.first, x.second).first;
 		}
 		return ret;
 	}

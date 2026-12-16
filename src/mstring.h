@@ -13,6 +13,8 @@
 #define MSTR(str) M_STR(str)
 
 #include <codecvt>
+#include <string>
+#include <string_view>
 
 namespace bwct
 {
@@ -25,20 +27,21 @@ namespace bwct
 		size_t ln;
 		size_t buflen;
 		union {
-			char *data;
+			char *hdata;
 			char sdata[directsize];
 		};
 		void rebufsize(size_t len);
 		void bufsize(size_t len);
 		// small and hot functions are defined here, so the compiler can inline them
 		char* get_data() noexcept {
-			return (buflen <= directsize) ? sdata : data;
+			return (buflen <= directsize) ? sdata : hdata;
 		}
 		const char* get_data() const noexcept {
-			return (buflen <= directsize) ? sdata : data;
+			return (buflen <= directsize) ? sdata : hdata;
 		}
 		void free_data() noexcept;
 		static size_t utf8_decode(const char* da, size_t ln, uint32_t* out) noexcept;
+		static int compare_mem(const char* a, size_t alen, const char* b, size_t blen) noexcept;
 	public:
 		template <bool IsConst>
 		struct Iterator {
@@ -163,6 +166,15 @@ namespace bwct
 
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
+		// the types and constants of std::string
+		using value_type      = char;
+		using size_type       = size_t;
+		using difference_type = std::ptrdiff_t;
+		using reference       = char&;
+		using const_reference = const char&;
+		using pointer         = char*;
+		using const_pointer   = const char*;
+		static constexpr size_t npos = (size_t)-1;
 
 		iterator begin() {
 			return iterator(get_data());
@@ -359,6 +371,10 @@ namespace bwct
 
 		String() noexcept;
 		String(const char *rhs);
+		// these stop at an embedded NUL byte, like add_memory()
+		String(const char *rhs, size_t len);
+		String(const std::string& rhs);
+		String(std::string_view rhs);
 		String(const String &rhs);
 		String(String &&rhs) noexcept;
 		String(char rhs);
@@ -404,6 +420,61 @@ namespace bwct
 		size_t length() const {
 			return ln;
 		}
+		size_t size() const noexcept {
+			return ln;
+		}
+		// the content, always NUL terminated; a write must not store a NUL
+		const char* data() const noexcept {
+			return get_data();
+		}
+		char* data() noexcept {
+			return get_data();
+		}
+		operator std::string_view() const noexcept {
+			return std::string_view(get_data(), ln);
+		}
+		// throw on an empty String
+		char& front();
+		const char& front() const;
+		char& back();
+		const char& back() const;
+		// room for len characters without reallocation
+		void reserve(size_t len);
+		size_t capacity() const noexcept {
+			return buflen - 1;
+		}
+		size_t max_size() const noexcept {
+			return npos - 1;
+		}
+		// npos if not found
+		[[nodiscard]] size_t find(const String& str, size_t pos = 0) const noexcept;
+		[[nodiscard]] size_t find(char c, size_t pos = 0) const noexcept;
+		[[nodiscard]] size_t rfind(const String& str, size_t pos = npos) const noexcept;
+		[[nodiscard]] size_t rfind(char c, size_t pos = npos) const noexcept;
+		// up to count characters from pos, throws if pos > size()
+		[[nodiscard]] String substr(size_t pos = 0, size_t count = npos) const;
+		String& append(const String& str);
+		String& append(const char* str, size_t len);
+		String& append(size_t count, char c);
+		// throws if pos > size()
+		String& insert(size_t pos, const String& str);
+		[[nodiscard]] bool starts_with(const String& str) const noexcept;
+		[[nodiscard]] bool starts_with(const char* str) const noexcept;
+		[[nodiscard]] bool starts_with(char c) const noexcept;
+		[[nodiscard]] bool ends_with(const String& str) const noexcept;
+		[[nodiscard]] bool ends_with(const char* str) const noexcept;
+		[[nodiscard]] bool ends_with(char c) const noexcept;
+		// <0, 0, >0 like std::string::compare(), throws if a pos > size()
+		[[nodiscard]] int compare(const String& str) const noexcept;
+		[[nodiscard]] int compare(const char* str) const noexcept;
+		[[nodiscard]] int compare(size_t pos, size_t count, const String& str) const;
+		[[nodiscard]] int compare(size_t pos, size_t count, const char* str) const;
+		[[nodiscard]] int compare(size_t pos, size_t count, const String& str,
+		    size_t pos2, size_t count2) const;
+		void swap(String& other) noexcept;
+		friend void swap(String& a, String& b) noexcept {
+			a.swap(b);
+		}
 		[[nodiscard]] size_t u_length() const;
 		// true if the String is well-formed UTF-8 (RFC 3629): no invalid or
 		// truncated sequences, overlong forms, surrogates or values above U+10FFFF
@@ -414,7 +485,7 @@ namespace bwct
 		std::wstring w_str() const;
 		~String() noexcept {
 			if (buflen > directsize) {
-				free(data);
+				free(hdata);
 			}
 		}
 		// same length, so compare by memcmp(): faster than strcmp() and correct
@@ -476,15 +547,22 @@ namespace bwct
 		}
 		void lower() noexcept;
 		void upper() noexcept;
+		[[deprecated("use compare(0, len, s, 0, len) == 0")]]
 		[[nodiscard]] bool strncmp(const String &rhs, size_t len) const noexcept;
+		[[deprecated("use starts_with()")]]
 		[[nodiscard]] bool strncmp(const String &rhs) const noexcept;
+		[[deprecated("use starts_with()")]]
 		[[nodiscard]] bool strncmp(const char *rhs) const noexcept;
+		[[deprecated("use compare(pos, s.size(), s) == 0")]]
 		[[nodiscard]] bool strncmp(int64_t frompos, const String &rhs) const;
 		bool replacefirst(const String &search, const String &replace);
 		[[nodiscard]] bool contains(const String &rhs) const noexcept;
 		int replace(const String &search, const String &replace);
+		// end is inclusive, -1 is up to the end
+		[[deprecated("use substr(begin, end - begin + 1) or substr(begin)")]]
 		[[nodiscard]] String cut(size_t begin, ssize_t end = -1) const;
-		// like cut(), but begin and end count code points (see u_iterator)
+		// begin and end count code points (see u_iterator), end is inclusive,
+		// -1 is up to the end
 		[[nodiscard]] String u_cut(size_t begin, ssize_t end = -1) const;
 		[[nodiscard]] Array<String> split(String delim) const;
 		[[nodiscard]] Array<String> split(String delim, int64_t len) const;
@@ -518,6 +596,17 @@ namespace bwct
 		friend std::ostream& operator<< (std::ostream& out, const String& rh);
 		bool isGSMAAlphabet() const;
 	};
+
+	// "x" == s, the members only cover s == "x"
+	inline bool
+	operator==(const char* lhs, const String& rhs) noexcept {
+		return (rhs == lhs);
+	}
+
+	inline bool
+	operator!=(const char* lhs, const String& rhs) noexcept {
+		return (rhs != lhs);
+	}
 
 	template <class T>
 	String&

@@ -145,6 +145,16 @@ namespace bwct
 
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
+		// the types the standard library expects from a container
+		// (std::back_inserter, std::priority_queue, ...); size_type is
+		// int like size() and the index operators
+		using value_type      = T;
+		using size_type       = int;
+		using difference_type = std::ptrdiff_t;
+		using reference       = T&;
+		using const_reference = const T&;
+		using pointer         = T*;
+		using const_pointer   = const T*;
 
 		iterator begin() {
 			return iterator(elements);
@@ -188,6 +198,8 @@ namespace bwct
 		SArray(const SArray &src);
 		SArray(SArray &&src) noexcept;
 		SArray(std::initializer_list<T> ilist);
+		template <class InputIt, class = typename std::iterator_traits<InputIt>::iterator_category>
+		SArray(InputIt first, InputIt last);
 		~SArray() noexcept;
 		void erase(const int i) noexcept;
 		iterator erase(iterator pos);
@@ -209,18 +221,55 @@ namespace bwct
 		const T& at(const int i) const;
 		T& operator[](const int i);
 		const T& operator[](const int i) const;
-		int getsize() noexcept;
-		T& getlast();
+		[[deprecated("returns size() - 1, use size()")]] int getsize() noexcept;
+		[[deprecated("use back()")]] T& getlast();
 		[[nodiscard]] int indexof(T value) noexcept;
 		void clear() noexcept;
 		void pop_back() noexcept;
 		void pop_front() noexcept;
 		void push_back(T i);
-		void emplace_back(T i);
+		template <typename... Args>
+		T& emplace_back(Args&&... args);
+		template <typename... Args>
+		iterator emplace(const_iterator pos, Args&&... args);
 		void push_front(T i);
 
 		int size() const {
 			return max + 1;
+		}
+		[[nodiscard]] bool empty() const noexcept {
+			return max < 0;
+		}
+		// throw on an empty array
+		T& front();
+		const T& front() const;
+		T& back();
+		const T& back() const;
+		// the elements are contiguous, NULL for an array that never had any
+		T* data() noexcept {
+			return elements;
+		}
+		const T* data() const noexcept {
+			return elements;
+		}
+		// room for n elements without reallocation, size() is not changed
+		void reserve(int n);
+		int capacity() const noexcept {
+			return num_elem;
+		}
+		size_type max_size() const noexcept {
+			return INT_MAX;
+		}
+		// new elements are 0 or value
+		void resize(int n, T value = T());
+		// exchanges the content, no element is copied
+		void swap(SArray& other) noexcept;
+		friend void swap(SArray& a, SArray& b) noexcept {
+			a.swap(b);
+		}
+		bool operator==(const SArray& rhs) const noexcept;
+		bool operator!=(const SArray& rhs) const noexcept {
+			return !(*this == rhs);
 		}
 	};
 
@@ -273,6 +322,23 @@ namespace bwct
 		src.num_elem = 0;
 		elements = src.elements;
 		src.elements = NULL;
+	}
+
+	template <class T>
+	template <class InputIt, class>
+	SArray<T>::SArray(InputIt first, InputIt last)
+	{
+		max = -1;
+		num_elem = 0;
+		elements = NULL;
+		try {
+			for (; first != last; ++first) {
+				push_back(*first);
+			}
+		} catch (...) {
+			free(elements);
+			throw;
+		}
 	}
 
 	template <class T>
@@ -453,10 +519,21 @@ namespace bwct
 	}
 
 	template <class T>
-	void
-	SArray<T>::emplace_back(T i) {
+	template <typename... Args>
+	T&
+	SArray<T>::emplace_back(Args&&... args) {
+		// construct first, args may refer to one of our elements
+		T value(std::forward<Args>(args)...);
 		setsize(max + 1);
-		elements[++max] = i;
+		elements[++max] = value;
+		return elements[max];
+	}
+
+	template <class T>
+	template <typename... Args>
+	typename SArray<T>::iterator
+	SArray<T>::emplace(const_iterator pos, Args&&... args) {
+		return insert(pos, T(std::forward<Args>(args)...));
 	}
 
 	template <class T>
@@ -618,10 +695,96 @@ namespace bwct
 	template <class T>
 	T&
 	SArray<T>::getlast() {
+		return back();
+	}
+
+	template <class T>
+	T&
+	SArray<T>::front() {
 		if (max < 0) {
-			throw Error("SArray::getlast on empty array");
+			throw Error("SArray::front on empty array");
+		}
+		return elements[0];
+	}
+
+	template <class T>
+	const T&
+	SArray<T>::front() const {
+		if (max < 0) {
+			throw Error("SArray::front on empty array");
+		}
+		return elements[0];
+	}
+
+	template <class T>
+	T&
+	SArray<T>::back() {
+		if (max < 0) {
+			throw Error("SArray::back on empty array");
 		}
 		return elements[max];
+	}
+
+	template <class T>
+	const T&
+	SArray<T>::back() const {
+		if (max < 0) {
+			throw Error("SArray::back on empty array");
+		}
+		return elements[max];
+	}
+
+	template <class T>
+	void
+	SArray<T>::reserve(int n) {
+		if (n > num_elem) {
+			// exactly n, setsize() would round up
+			T *tmp = (T *)realloc(elements, n * sizeof(T));
+			if (!tmp)
+				throw std::bad_alloc();
+			elements = tmp;
+			bzero((char*)&elements[num_elem], sizeof(T) * (n - num_elem));
+			num_elem = n;
+		}
+	}
+
+	template <class T>
+	void
+	SArray<T>::resize(int n, T value) {
+		if (n < 0) {
+			throw Error(S + "SArray::resize: negative size " + n);
+		}
+		if (n > max + 1) {
+			setsize(n - 1);
+			// clear()/pop_back() keep old values in the buffer
+			for (int i = max + 1; i < n; i++) {
+				elements[i] = value;
+			}
+		}
+		max = n - 1;
+	}
+
+	template <class T>
+	void
+	SArray<T>::swap(SArray& other) noexcept {
+		std::swap(num_elem, other.num_elem);
+		std::swap(max, other.max);
+		std::swap(elements, other.elements);
+	}
+
+	template <class T>
+	bool
+	SArray<T>::operator==(const SArray& rhs) const noexcept {
+		if (max != rhs.max) {
+			return false;
+		}
+		// element by element, memcmp would differ for -0.0 and NaN
+		for (int i = 0; i <= max; i++) {
+			if (!(elements[i] == rhs.elements[i])) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	template <class T>

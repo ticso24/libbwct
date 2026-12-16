@@ -710,7 +710,7 @@ namespace bwct
 		Stat filestatus;
 		for (int64_t i = 0; i <= cn.max; i++) {
 			String certfile = certs[cn[i]];
-			if (!sslContexts.exists(certfile)) {
+			if (!sslContexts.contains(certfile)) {
 				int ret = filestatus.lstat(certfile);
 				if (ret == 0 && filestatus.is_reg()) {
 					// setup a new sslContext
@@ -748,16 +748,16 @@ namespace bwct
 		syslog(LOG_INFO, "SSL: negotiated servername: %s", servername.c_str());
 
 		Mutex::Guard mtx(mcerts);
-		if (certselection.exists("default")) {
+		if (certselection.contains("default")) {
 			// we have more than a single standard cert
 			String certname;
-			if (certselection.exists(servername)) {
+			if (certselection.contains(servername)) {
 				certname = certselection[servername];
 			} else {
 				certname = certselection["default"];
 			}
 			String certfile = certs[certname];
-			cassert(sslContexts.exists(certfile));
+			cassert(sslContexts.contains(certfile));
 			SSL_CTX* ctx = sslContexts[certfile];
 			cassert(ctx != NULL);
 			if (ctx == NULL)

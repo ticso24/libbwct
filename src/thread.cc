@@ -211,7 +211,7 @@ namespace bwct
 	{
 #if defined(__linux__)
 		// Linux allows at most 15 characters, a longer name fails with ERANGE
-		String shortname = (name.length() > 15) ? name.cut(0, 14) : name;
+		String shortname = (name.length() > 15) ? name.substr(0, 15) : name;
 		pthread_setname_np(tid, shortname.c_str());
 #elif defined(__APPLE__)
 		// macOS can only name the calling thread

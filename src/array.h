@@ -144,6 +144,16 @@ namespace bwct
 
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
+		// the types the standard library expects from a container
+		// (std::back_inserter, std::stack, std::queue, ...); size_type is
+		// int like size() and the index operators
+		using value_type      = T;
+		using size_type       = int;
+		using difference_type = std::ptrdiff_t;
+		using reference       = T&;
+		using const_reference = const T&;
+		using pointer         = T*;
+		using const_pointer   = const T*;
 
 		auto begin() {
 			return iterator(elements);
@@ -186,6 +196,8 @@ namespace bwct
 		Array(const Array &src);
 		Array(Array &&src) noexcept;
 		Array(std::initializer_list<T> ilist);
+		template <class InputIt, class = typename std::iterator_traits<InputIt>::iterator_category>
+		Array(InputIt first, InputIt last);
 		~Array() noexcept;
 		void clear() noexcept;
 		void erase(const int i) noexcept;
@@ -215,7 +227,9 @@ namespace bwct
 		void push_back(const T &rh);
 		void push_back(T &&rh);
 		template <typename... Args>
-		void emplace_back(Args&&... args);
+		T& emplace_back(Args&&... args);
+		template <typename... Args>
+		iterator emplace(const_iterator pos, Args&&... args);
 		void push_front(const T &rh);
 		void push_front(T &&rh);
 		template <typename... Args>
@@ -228,11 +242,35 @@ namespace bwct
 		Array<T>& operator<<(const Array<T> &rh);
 		Array<T>& operator<<(Array<T> &&rh);
 		[[nodiscard]] bool exists(const int i) const noexcept;
-		int getsize() noexcept;
-		T& getlast();
+		[[deprecated("returns size() - 1, use size()")]] int getsize() noexcept;
+		[[deprecated("use back()")]] T& getlast();
 		T merge(const T& separator);
 		int size() const {
 			return max + 1;
+		}
+		[[nodiscard]] bool empty() const noexcept {
+			return max < 0;
+		}
+		// throw on an empty array, a NULL slot is created like operator[] does
+		T& front();
+		const T& front() const;
+		T& back();
+		const T& back() const;
+		// room for n elements without reallocation, size() is not changed
+		void reserve(int n);
+		int capacity() const noexcept {
+			return num_elem;
+		}
+		size_type max_size() const noexcept {
+			return INT_MAX;
+		}
+		// new elements are default constructed or copies of value
+		void resize(int n);
+		void resize(int n, const T& value);
+		// exchanges the content, no element is copied
+		void swap(Array& other) noexcept;
+		friend void swap(Array& a, Array& b) noexcept {
+			a.swap(b);
 		}
 		// not noexcept: operator< and the allocations may throw
 		void sort();
@@ -288,6 +326,23 @@ namespace bwct
 		elements = NULL;
 		for (auto& x: ilist) {
 			(*this).emplace_back(x);
+		}
+	}
+
+	template <class T>
+	template <class InputIt, class>
+	Array<T>::Array(InputIt first, InputIt last)
+	{
+		max = -1;
+		num_elem = 0;
+		elements = NULL;
+		try {
+			for (; first != last; ++first) {
+				emplace_back(*first);
+			}
+		} catch (...) {
+			clear();
+			throw;
 		}
 	}
 
@@ -747,12 +802,38 @@ namespace bwct
 
 	template <class T>
 	template <typename... Args>
-	void
+	T&
 	Array<T>::emplace_back(Args&&... args)
 	{
 		setsize(max + 1);
 		max++;
 		elements[max] = new T(std::forward<Args>(args)...);
+		return *elements[max];
+	}
+
+	template <class T>
+	template <typename... Args>
+	typename Array<T>::iterator
+	Array<T>::emplace(const_iterator pos, Args&&... args)
+	{
+		int i = pos.pos - elements;
+		// construct first: args may refer to an element that gets moved
+		T* nelem = new T(std::forward<Args>(args)...);
+		try {
+			setsize(max + 1);
+		} catch (...) {
+			delete nelem;
+			throw;
+		}
+		if (i <= max) {
+			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
+			max++;
+		} else {
+			// insert at end()
+			max = i;
+		}
+		elements[i] = nelem;
+		return iterator(&elements[i]);
 	}
 
 	template <class T>
@@ -878,12 +959,104 @@ namespace bwct
 	template <class T>
 	T&
 	Array<T>::getlast() {
+		return back();
+	}
+
+	template <class T>
+	T&
+	Array<T>::front() {
 		if (max < 0) {
-			throw Error("Array::getlast on empty array");
+			throw Error("Array::front on empty array");
 		}
-		if (!elements[max])
-			elements[max] = new T();
-		return *elements[max];
+		return (*this)[0];
+	}
+
+	template <class T>
+	const T&
+	Array<T>::front() const {
+		if (max < 0) {
+			throw Error("Array::front on empty array");
+		}
+		return (*this)[0];
+	}
+
+	template <class T>
+	T&
+	Array<T>::back() {
+		if (max < 0) {
+			throw Error("Array::back on empty array");
+		}
+		return (*this)[max];
+	}
+
+	template <class T>
+	const T&
+	Array<T>::back() const {
+		if (max < 0) {
+			throw Error("Array::back on empty array");
+		}
+		return (*this)[max];
+	}
+
+	template <class T>
+	void
+	Array<T>::reserve(int n) {
+		if (n > num_elem) {
+			// exactly n, setsize() would round up
+			T **tmp = (T **)realloc(elements, n * sizeof(T*));
+			if (!tmp)
+				throw std::bad_alloc();
+			elements = tmp;
+			bzero((char*)&elements[num_elem], sizeof(T*) * (n - num_elem));
+			num_elem = n;
+		}
+	}
+
+	template <class T>
+	void
+	Array<T>::resize(int n) {
+		if (n < 0) {
+			throw Error(S + "Array::resize: negative size " + n);
+		}
+		while (max + 1 > n) {
+			pop_back();
+		}
+		if (n > max + 1) {
+			setsize(n - 1);
+			while (max + 1 < n) {
+				// max only counts constructed elements, if new throws
+				elements[max + 1] = new T();
+				max++;
+			}
+		}
+	}
+
+	template <class T>
+	void
+	Array<T>::resize(int n, const T& value) {
+		if (n < 0) {
+			throw Error(S + "Array::resize: negative size " + n);
+		}
+		while (max + 1 > n) {
+			pop_back();
+		}
+		if (n > max + 1) {
+			// value may be one of our elements: realloc only moves the
+			// pointers, the element itself stays where it is
+			setsize(n - 1);
+			while (max + 1 < n) {
+				elements[max + 1] = new T(value);
+				max++;
+			}
+		}
+	}
+
+	template <class T>
+	void
+	Array<T>::swap(Array& other) noexcept {
+		std::swap(num_elem, other.num_elem);
+		std::swap(max, other.max);
+		std::swap(elements, other.elements);
 	}
 
 	template <class T>

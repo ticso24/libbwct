@@ -370,7 +370,7 @@ namespace bwct
 		++args.depth;
 
 		parsewhitespace(args);
-		if (args.json.strncmp(args.parserpos, "\"")) {
+		if (args.json.compare(args.parserpos, 1, "\"") == 0) {
 			args.parserpos += 1;
 			args.columnnr += 1;
 #ifdef WITH_VARIANT
@@ -382,7 +382,7 @@ namespace bwct
 			str = new String;
 			*str = parsestring(args);
 #endif
-		} else if (args.json.strncmp(args.parserpos, "[")) {
+		} else if (args.json.compare(args.parserpos, 1, "[") == 0) {
 			{
 				bool cont = true;
 #ifdef WITH_VARIANT
@@ -422,7 +422,7 @@ namespace bwct
 					}
 				}
 			}
-		} else if (args.json.strncmp(args.parserpos, "{")) {
+		} else if (args.json.compare(args.parserpos, 1, "{") == 0) {
 			{
 				bool cont = true;
 #ifdef WITH_VARIANT
@@ -474,7 +474,7 @@ namespace bwct
 					}
 				}
 			}
-		} else if (args.json.strncmp(args.parserpos, "true")) {
+		} else if (args.json.compare(args.parserpos, 4, "true") == 0) {
 #ifdef WITH_VARIANT
 			data = true;
 #else
@@ -483,7 +483,7 @@ namespace bwct
 #endif
 			args.parserpos += 4;
 			args.columnnr += 4;
-		} else if (args.json.strncmp(args.parserpos, "false")) {
+		} else if (args.json.compare(args.parserpos, 5, "false") == 0) {
 #ifdef WITH_VARIANT
 			data = false;
 #else
@@ -492,7 +492,7 @@ namespace bwct
 #endif
 			args.parserpos += 5;
 			args.columnnr += 5;
-		} else if (args.json.strncmp(args.parserpos, "null")) {
+		} else if (args.json.compare(args.parserpos, 4, "null") == 0) {
 #ifdef WITH_VARIANT
 			data = std::monostate();
 #else
@@ -1224,10 +1224,10 @@ namespace bwct
 	{
 #ifdef WITH_VARIANT
 		cassertm(data.index() == (int)Type::object, (S + data.index()).c_str());
-		return std::get<(int)Type::object>(data).exists(rh);
+		return std::get<(int)Type::object>(data).contains(rh);
 #else
 		cassertm(type == Type::object, rh.c_str());
-		return aarray->exists(rh);
+		return aarray->contains(rh);
 #endif
 	}
 

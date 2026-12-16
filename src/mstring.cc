@@ -14,9 +14,9 @@ namespace bwct
 	String::free_data() noexcept
 	{
 		if (buflen > directsize) {
-			free(data);
+			free(hdata);
 		}
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		ln = 0;
 		sdata[0] = '\0';
@@ -59,12 +59,12 @@ namespace bwct
 				}
 				memcpy(tmp, sdata, directsize);
 			} else {
-				tmp = (char*)realloc(data, nlen);
+				tmp = (char*)realloc(hdata, nlen);
 				if (tmp == NULL) {
 					throw std::bad_alloc();
 				}
 			}
-			data = tmp;
+			hdata = tmp;
 			buflen = nlen;
 		}
 	}
@@ -87,8 +87,8 @@ namespace bwct
 			nlen = (nlen + 15) & ~(size_t)15;
 		}
 		abort_assert(nlen >= len);
-		data = (char*)malloc(nlen);
-		if (data == NULL) {
+		hdata = (char*)malloc(nlen);
+		if (hdata == NULL) {
 			throw std::bad_alloc();
 		}
 		buflen = nlen;
@@ -103,7 +103,7 @@ namespace bwct
 
 	String::String(const char* rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		if (rhs == NULL) {
 			log ("rhs == NULL");
@@ -117,7 +117,7 @@ namespace bwct
 
 	String::String(const String &rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(rhs.ln + 1);
 		memcpy(get_data(), rhs.get_data(), rhs.ln + 1);
@@ -131,7 +131,7 @@ namespace bwct
 		buflen = rhs.buflen;
 		ln = rhs.ln;
 		// leave rhs as a valid empty string
-		rhs.data = NULL;
+		rhs.hdata = NULL;
 		rhs.sdata[0] = '\0';
 		rhs.buflen = directsize;
 		rhs.ln = 0;
@@ -139,7 +139,7 @@ namespace bwct
 
 	String::String(bool rhs) noexcept
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		// no if/else as workaround for CLANG in case of uninitialized rhs
 		if (rhs) {
@@ -153,7 +153,7 @@ namespace bwct
 
 	String::String(char rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(5); // -128 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -162,7 +162,7 @@ namespace bwct
 
 	String::String(short rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(7); // -32768 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -171,7 +171,7 @@ namespace bwct
 
 	String::String(int rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -180,7 +180,7 @@ namespace bwct
 
 	String::String(long rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -189,7 +189,7 @@ namespace bwct
 
 	String::String(long long rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -198,7 +198,7 @@ namespace bwct
 
 	String::String(unsigned char rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(4); // 255 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -207,7 +207,7 @@ namespace bwct
 
 	String::String(unsigned short rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(6); // 65535 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -216,7 +216,7 @@ namespace bwct
 
 	String::String(unsigned int rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -225,7 +225,7 @@ namespace bwct
 
 	String::String(unsigned long rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%llu", (unsigned long long)rhs);
@@ -234,7 +234,7 @@ namespace bwct
 
 	String::String(unsigned long long rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%llu", (unsigned long long)rhs);
@@ -256,7 +256,7 @@ namespace bwct
 
 	String::String(double rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		format_double(get_data(), 32, rhs);
@@ -265,7 +265,7 @@ namespace bwct
 
 	String::String(const void *rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%p", rhs);
@@ -295,7 +295,7 @@ namespace bwct
 
 	String::String(const JSON& rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		ln = 0;
 		buflen = directsize;
 		*this = rhs.get_str();
@@ -303,7 +303,7 @@ namespace bwct
 
 	String::String(const std::wstring& rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 		ln = 0;
 
@@ -347,7 +347,7 @@ namespace bwct
 
 	String::String(const Array<String>& rhs)
 	{
-		data = NULL;
+		hdata = NULL;
 		buflen = directsize;
 
 		size_t rhssize = 0;
@@ -426,7 +426,7 @@ namespace bwct
 			ln = rhs.ln;
 		} else {
 			// take over the heap buffer, rhs frees ours
-			std::swap(data, rhs.data);
+			std::swap(hdata, rhs.hdata);
 			std::swap(ln, rhs.ln);
 			std::swap(buflen, rhs.buflen);
 		}
@@ -539,13 +539,283 @@ namespace bwct
 
 	const String&
 	String::operator=(const std::string& rhs) {
-		const char* rstr = rhs.c_str();
-		const auto rlen = rhs.length();
-
-		bufsize(rlen + 1);
-		memcpy(get_data(), rstr, rlen + 1);
-		ln = rlen;
+		// stop at an embedded NUL like add_memory(), copying it made
+		// length() disagree with strlen(c_str())
+		free_data();
+		add_memory(rhs.data(), rhs.size());
 		return *this;
+	}
+
+	String::String(const char* rhs, size_t len)
+	{
+		hdata = NULL;
+		buflen = directsize;
+		ln = 0;
+		sdata[0] = '\0';
+		add_memory(rhs, len);
+	}
+
+	String::String(const std::string& rhs) : String(rhs.data(), rhs.size())
+	{
+	}
+
+	String::String(std::string_view rhs) : String(rhs.data(), rhs.size())
+	{
+	}
+
+	char&
+	String::front()
+	{
+		if (ln == 0) {
+			throw Error("String::front on empty String");
+		}
+		return get_data()[0];
+	}
+
+	const char&
+	String::front() const
+	{
+		if (ln == 0) {
+			throw Error("String::front on empty String");
+		}
+		return get_data()[0];
+	}
+
+	char&
+	String::back()
+	{
+		if (ln == 0) {
+			throw Error("String::back on empty String");
+		}
+		return get_data()[ln - 1];
+	}
+
+	const char&
+	String::back() const
+	{
+		if (ln == 0) {
+			throw Error("String::back on empty String");
+		}
+		return get_data()[ln - 1];
+	}
+
+	void
+	String::reserve(size_t len)
+	{
+		rebufsize(len + 1);
+	}
+
+	size_t
+	String::find(const String& str, size_t pos) const noexcept
+	{
+		if (pos > ln || str.ln > ln - pos) {
+			return npos;
+		}
+		// no embedded NUL bytes, strstr() is fine
+		const char* p = strstr(get_data() + pos, str.get_data());
+		return (p == NULL) ? npos : (size_t)(p - get_data());
+	}
+
+	size_t
+	String::find(char c, size_t pos) const noexcept
+	{
+		if (pos >= ln) {
+			return npos;
+		}
+		const char* p = (const char*)memchr(get_data() + pos, c, ln - pos);
+		return (p == NULL) ? npos : (size_t)(p - get_data());
+	}
+
+	size_t
+	String::rfind(const String& str, size_t pos) const noexcept
+	{
+		if (str.ln > ln) {
+			return npos;
+		}
+		size_t i = std::min(pos, ln - str.ln);
+		const char* d = get_data();
+		for (;;) {
+			if (memcmp(d + i, str.get_data(), str.ln) == 0) {
+				return i;
+			}
+			if (i == 0) {
+				return npos;
+			}
+			i--;
+		}
+	}
+
+	size_t
+	String::rfind(char c, size_t pos) const noexcept
+	{
+		if (ln == 0) {
+			return npos;
+		}
+		const char* d = get_data();
+		for (size_t i = std::min(pos, ln - 1) + 1; i > 0; i--) {
+			if (d[i - 1] == c) {
+				return i - 1;
+			}
+		}
+		return npos;
+	}
+
+	String
+	String::substr(size_t pos, size_t count) const
+	{
+		if (pos > ln) {
+			throw Error(S + "String::substr: pos " + pos + " beyond size " + ln);
+		}
+		return String(get_data() + pos, std::min(count, ln - pos));
+	}
+
+	String&
+	String::append(const String& str)
+	{
+		*this += str;
+		return *this;
+	}
+
+	String&
+	String::append(const char* str, size_t len)
+	{
+		add_memory(str, len);
+		return *this;
+	}
+
+	String&
+	String::append(size_t count, char c)
+	{
+		if (count > 0 && c == '\0') {
+			throw Error("append: NUL character not allowed");
+		}
+		rebufsize(ln + count + 1);
+		char* d = get_data();
+		memset(d + ln, c, count);
+		ln += count;
+		d[ln] = '\0';
+		return *this;
+	}
+
+	String&
+	String::insert(size_t pos, const String& str)
+	{
+		if (pos > ln) {
+			throw Error(S + "String::insert: pos " + pos + " beyond size " + ln);
+		}
+		if (&str == this) {
+			// would read from the buffer while it is moved
+			String tmp(str);
+			return insert(pos, tmp);
+		}
+		rebufsize(ln + str.ln + 1);
+		char* d = get_data();
+		memmove(d + pos + str.ln, d + pos, ln - pos + 1);
+		memcpy(d + pos, str.get_data(), str.ln);
+		ln += str.ln;
+		return *this;
+	}
+
+	bool
+	String::starts_with(const String& str) const noexcept
+	{
+		return (str.ln <= ln && memcmp(get_data(), str.get_data(), str.ln) == 0);
+	}
+
+	bool
+	String::starts_with(const char* str) const noexcept
+	{
+		size_t len = strlen(str);
+		return (len <= ln && memcmp(get_data(), str, len) == 0);
+	}
+
+	bool
+	String::starts_with(char c) const noexcept
+	{
+		return (ln > 0 && get_data()[0] == c);
+	}
+
+	bool
+	String::ends_with(const String& str) const noexcept
+	{
+		return (str.ln <= ln && memcmp(get_data() + ln - str.ln, str.get_data(), str.ln) == 0);
+	}
+
+	bool
+	String::ends_with(const char* str) const noexcept
+	{
+		size_t len = strlen(str);
+		return (len <= ln && memcmp(get_data() + ln - len, str, len) == 0);
+	}
+
+	bool
+	String::ends_with(char c) const noexcept
+	{
+		return (ln > 0 && get_data()[ln - 1] == c);
+	}
+
+	int
+	String::compare_mem(const char* a, size_t alen, const char* b, size_t blen) noexcept
+	{
+		int res = memcmp(a, b, std::min(alen, blen));
+		if (res != 0) {
+			return res;
+		}
+		return (alen < blen) ? -1 : (alen > blen) ? 1 : 0;
+	}
+
+	// the compare() variants work in place, no temporary String
+	int
+	String::compare(const String& str) const noexcept
+	{
+		return compare_mem(get_data(), ln, str.get_data(), str.ln);
+	}
+
+	int
+	String::compare(const char* str) const noexcept
+	{
+		return compare_mem(get_data(), ln, str, strlen(str));
+	}
+
+	int
+	String::compare(size_t pos, size_t count, const String& str) const
+	{
+		if (pos > ln) {
+			throw Error(S + "String::compare: pos " + pos + " beyond size " + ln);
+		}
+		return compare_mem(get_data() + pos, std::min(count, ln - pos), str.get_data(), str.ln);
+	}
+
+	int
+	String::compare(size_t pos, size_t count, const char* str) const
+	{
+		if (pos > ln) {
+			throw Error(S + "String::compare: pos " + pos + " beyond size " + ln);
+		}
+		return compare_mem(get_data() + pos, std::min(count, ln - pos), str, strlen(str));
+	}
+
+	int
+	String::compare(size_t pos, size_t count, const String& str,
+	    size_t pos2, size_t count2) const
+	{
+		if (pos > ln || pos2 > str.ln) {
+			throw Error(S + "String::compare: pos beyond size");
+		}
+		return compare_mem(get_data() + pos, std::min(count, ln - pos),
+		    str.get_data() + pos2, std::min(count2, str.ln - pos2));
+	}
+
+	void
+	String::swap(String& other) noexcept
+	{
+		// the union holds the heap pointer or the inline text, both move as bytes
+		char tmp[directsize];
+		memcpy(tmp, sdata, directsize);
+		memcpy(sdata, other.sdata, directsize);
+		memcpy(other.sdata, tmp, directsize);
+		std::swap(ln, other.ln);
+		std::swap(buflen, other.buflen);
 	}
 
 	bool
@@ -803,7 +1073,7 @@ namespace bwct
 		}
 		if (ln == 0 && buflen == directsize) {
 			std::swap(ln, rhs.ln);
-			std::swap(data, rhs.data);
+			std::swap(hdata, rhs.hdata);
 			std::swap(buflen, rhs.buflen);
 		} else {
 			rebufsize(ln + rhs.ln + 1);
@@ -1255,7 +1525,7 @@ namespace bwct
 			return ret;
 		}
 
-		ret = cut(first, last);
+		ret = substr(first, last - first + 1);
 		return ret;
 	}
 
@@ -1279,7 +1549,7 @@ namespace bwct
 			return ret;
 		}
 
-		ret = cut(first, ln - 1);
+		ret = substr(first);
 		return ret;
 	}
 
@@ -1303,7 +1573,7 @@ namespace bwct
 			return ret;
 		}
 
-		ret = cut(0, last);
+		ret = substr(0, last + 1);
 		return ret;
 	}
 	String
@@ -1325,7 +1595,7 @@ namespace bwct
 			return ret;
 		}
 
-		ret = cut(first, last);
+		ret = substr(first, last - first + 1);
 		return ret;
 	}
 
@@ -1348,7 +1618,7 @@ namespace bwct
 			return ret;
 		}
 
-		ret = cut(first, last);
+		ret = substr(first, last - first + 1);
 		return ret;
 	}
 
@@ -1584,7 +1854,7 @@ namespace bwct
 			strcpy(sdata, tmp);
 			free(tmp);
 		} else {
-			data = tmp;
+			hdata = tmp;
 			buflen = ln + 1;
 		}
 		return *this;
