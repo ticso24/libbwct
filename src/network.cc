@@ -847,7 +847,6 @@ namespace bwct {
 		ns_msg handle;
 		ns_rr rr;
 		int ns_index, len;
-		char dispbuf[4096];
 
 		// res_search() uses the global _res and is not thread safe
 		struct __res_state rstate;
@@ -875,7 +874,6 @@ namespace bwct {
 			if (ns_parserr(&handle, ns_s_an, ns_index, &rr)) {
 				continue;
 			}
-			ns_sprintrr (&handle, &rr, NULL, NULL, dispbuf, sizeof (dispbuf));
 			if (ns_rr_class(rr) == ns_c_in && ns_rr_type(rr) == ns_t_mx) {
 				char mxname[MAXDNAME];
 				if (dn_expand(ns_msg_base(handle), ns_msg_base(handle) + ns_msg_size(handle),

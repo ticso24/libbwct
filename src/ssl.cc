@@ -14,7 +14,10 @@
 namespace bwct
 {
 
+#if OPENSSL_VERSION_NUMBER < 0x10100000L || defined(LIBRESSL_VERSION_NUMBER)
+	// locking callbacks, OpenSSL 1.1 and later lock internally
 	static Mutex *locks;
+#endif
 
 	// ERR_error_string(e, NULL) uses a static buffer and is not thread safe
 	static String
@@ -25,6 +28,7 @@ namespace bwct
 		return String(buf);
 	}
 
+#if OPENSSL_VERSION_NUMBER < 0x10100000L || defined(LIBRESSL_VERSION_NUMBER)
 	static void
 	lock_callback(int mode, int type, const char *file, int line) {
 		(void)file;
@@ -39,6 +43,7 @@ namespace bwct
 	id_callback(void) {
 		return ((unsigned long)pthread_self());
 	}
+#endif
 
 	void
 	CSSL::init() {
@@ -49,10 +54,12 @@ namespace bwct
 
 		abort_assert(RAND_status() != 0);
 
+#if OPENSSL_VERSION_NUMBER < 0x10100000L || defined(LIBRESSL_VERSION_NUMBER)
 		int nlocks = CRYPTO_num_locks();
 		locks = new Mutex[nlocks];
 		CRYPTO_set_locking_callback(lock_callback);
 		CRYPTO_set_id_callback(id_callback);
+#endif
 	}
 
 	CSSL::Network::Network(Context *sc) {

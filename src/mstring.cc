@@ -418,15 +418,14 @@ namespace bwct
 		if (this == &rhs) {
 			return *this;
 		}
-		if (rhs.ln <= directsize) {
+		if (rhs.buflen <= directsize) {
+			// rhs keeps its text inline: copy it, our buffer is freed
+			// (deciding by rhs.ln allocated for a heap String of 8 characters)
 			free_data();
-			if (rhs.ln == 0) {
-				return *this;
-			}
-			bufsize(rhs.ln + 1);
-			memcpy(get_data(), rhs.get_data(), rhs.ln + 1);
+			memcpy(sdata, rhs.sdata, directsize);
 			ln = rhs.ln;
 		} else {
+			// take over the heap buffer, rhs frees ours
 			std::swap(data, rhs.data);
 			std::swap(ln, rhs.ln);
 			std::swap(buflen, rhs.buflen);

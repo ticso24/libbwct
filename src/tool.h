@@ -33,8 +33,10 @@ namespace bwct
 	#define dbg_beep()
 	#define dbg_beepme()
 	#define wassert(test)
-	#define cassert(test)
-	#define cassertm(test, msg)
+	// release: no check, but the expression is still compiled (unevaluated),
+	// so variables only used in assertions don't cause unused warnings
+	#define cassert(test)		do { (void)sizeof((test) ? 1 : 0); } while (0)
+	#define cassertm(test, msg)	do { (void)sizeof((test) ? 1 : 0); } while (0)
 #endif /* !BWCT_DEBUG */
 
 	#define dbg_stacksize() do {									\
@@ -235,7 +237,7 @@ namespace bwct
 		abort();							\
 	} } while (0)
 #else
-	#define abort_assert(test)
+	#define abort_assert(test)	do { (void)sizeof((test) ? 1 : 0); } while (0)
 #endif
 
 #ifdef BWCT_DEBUG
