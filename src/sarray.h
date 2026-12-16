@@ -26,17 +26,19 @@ namespace bwct
 		struct Iterator {
 		public:
 			using iterator_category = std::random_access_iterator_tag;
-			using value_type      = typename std::conditional_t<IsConst, const T, T>;
-			using reference         = value_type&;
-			using pointer           = value_type*;
+			using value_type        = T;
+			using reference         = typename std::conditional_t<IsConst, const value_type&, value_type&>;
+			using pointer           = typename std::conditional_t<IsConst, const value_type*, value_type*>;
 			using difference_type   = std::ptrdiff_t;
 
 			friend class SArray<T>;
 
 		private:
-			value_type* pos;
+			pointer pos;
 
 		public:
+			// a default constructed iterator is singular, it may only be assigned
+			Iterator() noexcept : pos(NULL) {}
 			Iterator(const Iterator&) = default;
 			Iterator& operator=(const Iterator&) = default;
 
@@ -49,7 +51,7 @@ namespace bwct
 				return (*this);
 			}
 
-			Iterator(value_type* rpos) {
+			Iterator(pointer rpos) {
 				pos = rpos;
 			}
 
@@ -83,36 +85,53 @@ namespace bwct
 				return tmp;
 			}
 
-			Iterator& operator+=(int a) {
+			Iterator& operator+=(difference_type a) {
 				pos += a;
 				return *this;
 			}
 
-			Iterator& operator-=(int a) {
+			Iterator& operator-=(difference_type a) {
 				pos -= a;
 				return *this;
 			}
 
-			reference operator[](int i) {
+			reference operator[](difference_type i) const {
 				return pos[i];
 			}
 
-			friend Iterator operator+(Iterator a, int b) {
+			friend Iterator operator+(Iterator a, difference_type b) {
 				a += b;
 				return a;
 			}
 
-			friend Iterator operator-(Iterator a, int b) {
+			friend Iterator operator+(difference_type b, Iterator a) {
+				a += b;
+				return a;
+			}
+
+			friend Iterator operator-(Iterator a, difference_type b) {
 				a -= b;
 				return a;
 			}
 
-			friend int operator-(const Iterator& a, const Iterator& b) {
+			friend difference_type operator-(const Iterator& a, const Iterator& b) {
 				return a.pos - b.pos;
 			}
 
 			friend bool operator< (const Iterator& a, const Iterator& b) {
 				return a.pos < b.pos;
+			}
+
+			friend bool operator> (const Iterator& a, const Iterator& b) {
+				return a.pos > b.pos;
+			}
+
+			friend bool operator<= (const Iterator& a, const Iterator& b) {
+				return a.pos <= b.pos;
+			}
+
+			friend bool operator>= (const Iterator& a, const Iterator& b) {
+				return a.pos >= b.pos;
 			}
 
 			friend bool operator== (const Iterator& a, const Iterator& b) {
