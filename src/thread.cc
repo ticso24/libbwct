@@ -227,7 +227,7 @@ namespace bwct
 	CV::wait(Mutex &mtx, time_t timeout)
 	{
 		int ret;
-		mtx.locked = false;
+		mtx.locked.store(false, std::memory_order_relaxed);
 		struct timespec ts;
 #ifdef __APPLE__
 		ts.tv_sec = timeout;
@@ -239,7 +239,7 @@ namespace bwct
 		ts.tv_sec += timeout;
 		ret = pthread_cond_timedwait(&cv, &mtx.mutex, &ts);
 #endif
-		mtx.locked = true;
+		mtx.locked.store(true, std::memory_order_relaxed);
 		return ret;
 	}
 
@@ -247,9 +247,9 @@ namespace bwct
 	CV::wait(Mutex &mtx)
 	{
 		int ret;
-		mtx.locked = false;
+		mtx.locked.store(false, std::memory_order_relaxed);
 		ret = pthread_cond_wait(&cv, &mtx.mutex);
-		mtx.locked = true;
+		mtx.locked.store(true, std::memory_order_relaxed);
 		return ret;
 	}
 

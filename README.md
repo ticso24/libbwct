@@ -10,6 +10,12 @@ make
 make install
 ```
 
+Assertions and debug checks are enabled by default, to build without them:
+
+```sh
+cmake -DBWCT_DEBUG=OFF .
+```
+
 ## Source Code
 
 The source code is available under

@@ -691,7 +691,7 @@ namespace bwct
 		int val;
 
 		if (path.length() > (SUNPATHLEN - 1)) {
-			throw Error(String("connecting ") + path + " too long");
+			throw Error(S + "listen for " + path + " failed: path too long");
 		}
 		cassert(path != "");
 		unlink(path.c_str());

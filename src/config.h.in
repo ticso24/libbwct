@@ -1,7 +1,7 @@
 #define bwct_VERSION_MAJOR @bwct_VERSION_MAJOR@
 #define bwct_VERSION_MINOR @bwct_VERSION_MINOR@
 
-#define BWCT_DEBUG
+#cmakedefine BWCT_DEBUG
 #cmakedefine HAVE_LIBZ @HAVE_LIBZ@
 #cmakedefine HAVE_LIBBZ2 @HAVE_LIBBZ2@
 #cmakedefine HAVE_OPENSSL @HAVE_OPENSSL@

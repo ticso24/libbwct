@@ -40,6 +40,10 @@ find_package(Iconv REQUIRED)
 find_library(CRYPT_LIBRARY crypt)
 find_library(RESOLV_LIBRARY resolv)
 
+# assertions and debug checks, see tool.h; the installed config.h carries the
+# setting to applications, ON keeps the behaviour of earlier versions
+option(BWCT_DEBUG "build with assertions and debug checks" ON)
+
 configure_file(src/config.h.in src/config.h)
 
 add_library(${PROJECT_NAME} STATIC)

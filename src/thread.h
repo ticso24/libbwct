@@ -65,7 +65,9 @@ namespace bwct
 	class Mutex : public Base {
 	private:
 		pthread_mutex_t mutex;
-		bool locked;
+		// only the owning thread writes locked, islocked() may read it from
+		// any thread: atomic avoids the data race, relaxed costs nothing
+		std::atomic<bool> locked;
 		bool dead;
 	public:
 		class Guard : public Base {
@@ -193,7 +195,7 @@ namespace bwct
 	inline
 	Mutex::Mutex()
 	{
-		locked = false;
+		locked.store(false, std::memory_order_relaxed);
 		dead = false;
 		pthread_mutex_init(&mutex, NULL);
 	}
@@ -201,7 +203,7 @@ namespace bwct
 	inline
 	Mutex::~Mutex()
 	{
-		abort_assert (!locked);
+		abort_assert (!locked.load(std::memory_order_relaxed));
 		pthread_mutex_destroy(&mutex);
 	}
 
@@ -214,8 +216,8 @@ namespace bwct
 		if (res != 0) {
 			throw Error(S + "pthread_mutex_lock failed: " + get_strerror(res));
 		}
-		cassert (!locked);
-		locked = true;
+		cassert (!locked.load(std::memory_order_relaxed));
+		locked.store(true, std::memory_order_relaxed);
 		return 0;
 	}
 
@@ -227,8 +229,8 @@ namespace bwct
 		cassert (!dead);
 		ret = pthread_mutex_trylock(&mutex);
 		if (ret == 0) {
-			cassert (!locked);
-			locked = true;
+			cassert (!locked.load(std::memory_order_relaxed));
+			locked.store(true, std::memory_order_relaxed);
 		}
 		return ret;
 	}
@@ -237,8 +239,8 @@ namespace bwct
 	Mutex::unlock()
 	{
 		cassert (!dead);
-		cassert (locked);
-		locked = false;
+		cassert (locked.load(std::memory_order_relaxed));
+		locked.store(false, std::memory_order_relaxed);
 		return pthread_mutex_unlock(&mutex);
 	}
 
@@ -246,7 +248,7 @@ namespace bwct
 	Mutex::islocked()
 	{
 		cassert (!dead);
-		return locked;
+		return locked.load(std::memory_order_relaxed);
 	}
 
 	inline void
