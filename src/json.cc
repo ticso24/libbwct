@@ -100,9 +100,12 @@ namespace bwct
 #endif
 	}
 
-	void
+	bool
 	JSON::parse(const String& json, int64_t maxdepth)
 	{
+		if (json.empty()) {
+			return false;
+		}
 		Parserargs args(json);
 		args.maxdepth = maxdepth;
 		iparse(args);
@@ -110,6 +113,7 @@ namespace bwct
 		if (args.parserpos != (int64_t)json.length()) {
 			TError(parseerrormsg("unexpected data after JSON value", args));
 		}
+		return true;
 	}
 
 	String

@@ -92,7 +92,7 @@ namespace bwct
 		JSON(JSON&& rh) noexcept;
 		~JSON() noexcept;
 
-		void parse(const String& json, int64_t maxdepth = 100);
+		bool parse(const String& json, int64_t maxdepth = 100);
 		String generate(bool newline = false) const;
 		void create_table(AArray<JSON>& val, String path) const;
 
