@@ -1303,6 +1303,32 @@ namespace bwct
 	}
 
 	String
+	String::u_substr(size_t pos, size_t count) const
+	{
+		// one pass: byte offset of code point pos and of code point pos + count
+		size_t num = 0;
+		size_t bbegin = npos;
+		size_t bend = ln;
+		for (u_iterator it = u_begin(); it != u_end(); ++it, ++num) {
+			if (num == pos) {
+				bbegin = it.offset();
+			}
+			if (bbegin != npos && num - pos == count) {
+				bend = it.offset();
+				break;
+			}
+		}
+		if (bbegin == npos) {
+			if (pos != num) {
+				throw Error(S + "String::u_substr: pos " + pos + " beyond u_length " + num);
+			}
+			// pos == u_length(): empty, like substr(size())
+			bbegin = ln;
+		}
+		return String(get_data() + bbegin, bend - bbegin);
+	}
+
+	String
 	String::cut(size_t begin, ssize_t end) const
 	{
 		String ret;

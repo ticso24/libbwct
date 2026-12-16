@@ -1222,6 +1222,12 @@ namespace bwct
 	bool
 	JSON::exists(const String& rh) const
 	{
+		return contains(rh);
+	}
+
+	bool
+	JSON::contains(const String& rh) const
+	{
 #ifdef WITH_VARIANT
 		cassertm(data.index() == (int)Type::object, (S + data.index()).c_str());
 		return std::get<(int)Type::object>(data).contains(rh);

@@ -561,8 +561,12 @@ namespace bwct
 		// end is inclusive, -1 is up to the end
 		[[deprecated("use substr(begin, end - begin + 1) or substr(begin)")]]
 		[[nodiscard]] String cut(size_t begin, ssize_t end = -1) const;
+		// like substr(), but pos and count are code points (see u_iterator),
+		// throws if pos > u_length(); the bytes are copied unchanged
+		[[nodiscard]] String u_substr(size_t pos = 0, size_t count = npos) const;
 		// begin and end count code points (see u_iterator), end is inclusive,
 		// -1 is up to the end
+		[[deprecated("use u_substr(begin, end - begin + 1) or u_substr(begin)")]]
 		[[nodiscard]] String u_cut(size_t begin, ssize_t end = -1) const;
 		[[nodiscard]] Array<String> split(String delim) const;
 		[[nodiscard]] Array<String> split(String delim, int64_t len) const;

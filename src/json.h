@@ -154,7 +154,9 @@ namespace bwct
 		Array<JSON>& get_array();
 		[[nodiscard]] const AArray<JSON>& get_object() const;
 		AArray<JSON>& get_object();
-		[[nodiscard]] bool exists(const String& rh) const;
+		// the object has the key, like AArray::contains()
+		[[nodiscard]] bool contains(const String& rh) const;
+		[[deprecated("use contains()")]] [[nodiscard]] bool exists(const String& rh) const;
 		[[nodiscard]] bool is_type(const String& rh) const noexcept;
 		[[nodiscard]] Type get_type() const noexcept;
 		[[nodiscard]] String tinfo() const;
