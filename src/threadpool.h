@@ -14,6 +14,7 @@
 #include <thread>
 #include <future>
 #include <functional>
+#include <tuple>
 
 namespace bwct
 {
@@ -56,9 +57,18 @@ namespace bwct
 	auto
 	Threadpool::AddJob(F&& f, Args&&... args) -> std::future<decltype(f(args...))>
 	{
-		auto func = std::bind(std::forward<F>(f), std::forward<Args>(args)...);
-		auto job = std::make_shared<std::packaged_task<decltype(f(args...))()>>(func);
+		using R = decltype(f(args...));
+		// a lambda instead of std::bind (uses the deprecated std::result_of
+		// in libstdc++): like std::bind, f and the arguments are stored as
+		// copies and passed as lvalues, std::make_tuple() unwraps std::ref()
+		auto job = std::make_shared<std::packaged_task<R()>>(
+		    [func = std::forward<F>(f),
+		    params = std::make_tuple(std::forward<Args>(args)...)]() mutable -> R {
+			return std::apply(func, params);
+		});
 		auto wrapper_func = [job]() { (*job)(); };
+		// take the future before a worker can run the job
+		std::future<R> result = job->get_future();
 		bool async = true;
 
 		Mutex::Guard mtx(queue_mtx);
@@ -80,7 +90,7 @@ namespace bwct
 			(*job)();
 		}
 
-		return job->get_future();
+		return result;
 	}
 
 }
