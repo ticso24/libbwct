@@ -17,8 +17,6 @@ namespace bwct
 			free(data);
 		}
 		data = NULL;
-		free(udata);
-		udata = NULL;
 		buflen = directsize;
 		ln = 0;
 		sdata[0] = '\0';
@@ -34,14 +32,15 @@ namespace bwct
 		size_t nlen = len;
 
 		if (nlen > buflen) {
+			// growing: next power of 2 (amortized O(1) appends), the
+			// additional doubling wasted up to 3/4 of the buffer
 			if (nlen >= 1024) {
 				nlen = (nlen + 1024) & ~(size_t)1023;
 			} else {
-				nlen = 8;
+				nlen = 16;
 				while(len > nlen) {
 					nlen <<= 1;
 				}
-				nlen <<= 1;
 			}
 			abort_assert(nlen >= len);
 			char* tmp;
@@ -71,14 +70,13 @@ namespace bwct
 		if (len <= directsize) {
 			return;
 		}
+		// a new buffer (construction, assignment, copy) gets the needed
+		// size, rounded to the allocator granularity, growing happens
+		// in rebufsize()
 		if (nlen >= 1024) {
-			nlen = (nlen + 1024) & ~(size_t)1023;
+			nlen = (nlen + 1023) & ~(size_t)1023;
 		} else {
-			nlen = 8;
-			while(len > nlen) {
-				nlen <<= 1;
-			}
-			nlen <<= 1;
+			nlen = (nlen + 15) & ~(size_t)15;
 		}
 		abort_assert(nlen >= len);
 		data = (char*)malloc(nlen);
@@ -90,7 +88,6 @@ namespace bwct
 
 	String::String() noexcept
 	{
-		udata = NULL;
 		buflen = directsize;
 		sdata[0] = '\0';
 		ln = 0;
@@ -99,7 +96,6 @@ namespace bwct
 	String::String(const char* rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		if (rhs == NULL) {
 			log ("rhs == NULL");
@@ -114,7 +110,6 @@ namespace bwct
 	String::String(const String &rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(rhs.ln + 1);
 		memcpy(get_data(), rhs.get_data(), rhs.ln + 1);
@@ -127,19 +122,16 @@ namespace bwct
 		memcpy(sdata, rhs.sdata, directsize);
 		buflen = rhs.buflen;
 		ln = rhs.ln;
-		udata = rhs.udata;
 		// leave rhs as a valid empty string
 		rhs.data = NULL;
 		rhs.sdata[0] = '\0';
 		rhs.buflen = directsize;
 		rhs.ln = 0;
-		rhs.udata = NULL;
 	}
 
 	String::String(bool rhs) noexcept
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		// no if/else as workaround for CLANG in case of uninitialized rhs
 		if (rhs) {
@@ -154,7 +146,6 @@ namespace bwct
 	String::String(char rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(5); // -128 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -164,7 +155,6 @@ namespace bwct
 	String::String(short rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(7); // -32768 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -174,7 +164,6 @@ namespace bwct
 	String::String(int rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -184,7 +173,6 @@ namespace bwct
 	String::String(long rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -194,7 +182,6 @@ namespace bwct
 	String::String(long long rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -204,7 +191,6 @@ namespace bwct
 	String::String(unsigned char rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(4); // 255 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -214,7 +200,6 @@ namespace bwct
 	String::String(unsigned short rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(6); // 65535 + \0
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -224,7 +209,6 @@ namespace bwct
 	String::String(unsigned int rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%lld", LL(rhs));
@@ -234,7 +218,6 @@ namespace bwct
 	String::String(unsigned long rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%llu", (unsigned long long)rhs);
@@ -244,7 +227,6 @@ namespace bwct
 	String::String(unsigned long long rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%llu", (unsigned long long)rhs);
@@ -267,7 +249,6 @@ namespace bwct
 	String::String(double rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		format_double(get_data(), 32, rhs);
@@ -277,7 +258,6 @@ namespace bwct
 	String::String(const void *rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		bufsize(32);
 		sprintf(get_data(), "%p", rhs);
@@ -308,7 +288,6 @@ namespace bwct
 	String::String(const JSON& rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		ln = 0;
 		buflen = directsize;
 		*this = rhs.get_str();
@@ -317,7 +296,6 @@ namespace bwct
 	String::String(const std::wstring& rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 		ln = 0;
 
@@ -358,7 +336,6 @@ namespace bwct
 	String::String(const Array<String>& rhs)
 	{
 		data = NULL;
-		udata = NULL;
 		buflen = directsize;
 
 		size_t rhssize = 0;
@@ -439,7 +416,6 @@ namespace bwct
 			ln = rhs.ln;
 		} else {
 			std::swap(data, rhs.data);
-			std::swap(udata, rhs.udata);
 			std::swap(ln, rhs.ln);
 			std::swap(buflen, rhs.buflen);
 		}
@@ -701,19 +677,6 @@ namespace bwct
 		return pos;
 	}
 
-	const uint32_t *
-	String::u_str()
-	{
-		free(udata);
-		udata = (uint32_t*)malloc((ln + 1) * 4);
-		if (udata == NULL) {
-			throw std::bad_alloc();
-		}
-		size_t pos = utf8_decode(get_data(), ln, udata);
-		udata[pos] = 0;
-		return udata;
-	}
-
 	bool
 	String::is_valid_utf8() const noexcept
 	{
@@ -767,10 +730,9 @@ namespace bwct
 	String::w_str() const
 	{
 		std::wstring ret;
-		String tmp(*this);
 
-		for (auto p = tmp.u_str(); *p != 0; ++p) {
-			ret.push_back(*p);
+		for (uint32_t c : u_chars()) {
+			ret.push_back(c);
 		}
 
 		return ret;
@@ -828,7 +790,6 @@ namespace bwct
 		if (ln == 0 && buflen == directsize) {
 			std::swap(ln, rhs.ln);
 			std::swap(data, rhs.data);
-			std::swap(udata, rhs.udata);
 			std::swap(buflen, rhs.buflen);
 		} else {
 			rebufsize(ln + rhs.ln + 1);
@@ -1773,11 +1734,8 @@ namespace bwct
 	bool
 	String::isGSMAAlphabet() const
 	{
-		const uint32_t* tmp;
-		String str(*this);
-
-		for (tmp = str.u_str(); *tmp != 0; ++tmp) {
-			switch(*tmp) {
+		for (uint32_t c : u_chars()) {
+			switch(c) {
 				// https://www.unicode.org/Public/MAPPINGS/ETSI/GSM0338.TXT
 
 				//# GSM0338.TXT

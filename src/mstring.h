@@ -28,7 +28,6 @@ namespace bwct
 			char *data;
 			char sdata[directsize];
 		};
-		uint32_t *udata;
 		void rebufsize(size_t len);
 		void bufsize(size_t len);
 		// small and hot functions are defined here, so the compiler can inline them
@@ -393,13 +392,11 @@ namespace bwct
 		const char *c_str() const noexcept {
 			return get_data();
 		}
-		const uint32_t *u_str();
 		std::wstring w_str() const;
 		~String() noexcept {
 			if (buflen > directsize) {
 				free(data);
 			}
-			free(udata);
 		}
 		// same length, so compare by memcmp(): faster than strcmp() and correct
 		// for embedded NUL bytes
