@@ -35,7 +35,15 @@ namespace bwct
 			// growing: next power of 2 (amortized O(1) appends), the
 			// additional doubling wasted up to 3/4 of the buffer
 			if (nlen >= 1024) {
-				nlen = (nlen + 1024) & ~(size_t)1023;
+				// grow by at least 1/2, a fixed step of 1 KB made appending
+				// to a large String quadratic (a realloc may copy every time)
+				if (buflen > directsize) {
+					size_t grow = buflen + buflen / 2;
+					if (grow > nlen && grow > buflen) {
+						nlen = grow;
+					}
+				}
+				nlen = (nlen + 1023) & ~(size_t)1023;
 			} else {
 				nlen = 16;
 				while(len > nlen) {
@@ -302,6 +310,10 @@ namespace bwct
 		auto& ret = *this;
 
 		for (auto pos: rhs) {
+			if (pos == 0) {
+				// like String(const char*), the text ends at a NUL
+				break;
+			}
 			if (pos <= 0x7f) {
 				ret.push_back(pos);
 			} else if (pos <= 0x07ff) {
@@ -611,7 +623,10 @@ namespace bwct
 	void
 	String::push_back(char c)
 	{
-		cassert(c != 0x00);
+		if (c == 0x00) {
+			// would terminate the C string, length() and c_str() would disagree
+			throw Error("push_back: NUL character not allowed");
+		}
 		rebufsize(ln + 2);
 		auto p = get_data();
 		p[ln] = c;
@@ -1551,7 +1566,7 @@ namespace bwct
 		return true;
 	}
 
-	String
+	const String&
 	String::printf(const char* format, ...)
 	{
 		va_list ap;

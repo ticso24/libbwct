@@ -476,7 +476,8 @@ namespace bwct
 		double getd() const noexcept;
 		String re_subst(const String& re);
 		[[nodiscard]] bool re_comp(const String& re) const;
-		String printf(const char* format, ...) __attribute__((format(printf, 2, 3)));
+		// returns *this, no copy: s.printf(...) is mostly called for the side effect
+		const String& printf(const char* format, ...) __attribute__((format(printf, 2, 3)));
 		[[nodiscard]] bool is_numeric() noexcept;
 		void reverse();
 		const char& operator[](const size_t i) const;
