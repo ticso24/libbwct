@@ -50,10 +50,11 @@ namespace bwct
 		void zfinish();
 		virtual ssize_t microread(void *vptr, size_t n);
 		virtual ssize_t microwrite(const void *vptr, size_t n);
-		virtual void cmpinit(int comp, int iscomp);
 		virtual void mywaitread();
 		virtual void mywaitwrite();
 	public:
+		// public as in Cmpfile
+		virtual void cmpinit(int comp, int iscomp);
 		Zfile();
 		~Zfile();
 		virtual void close();
@@ -74,10 +75,11 @@ namespace bwct
 		void zfinish();
 		virtual ssize_t microread(void *vptr, size_t n);
 		virtual ssize_t microwrite(const void *vptr, size_t n);
-		virtual void cmpinit(int comp, int iscomp);
 		virtual void mywaitread();
 		virtual void mywaitwrite();
 	public:
+		// public as in Cmpfile
+		virtual void cmpinit(int comp, int iscomp);
 		BZ2file();
 		~BZ2file();
 		virtual void close();
