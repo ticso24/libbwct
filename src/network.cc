@@ -249,7 +249,15 @@ namespace bwct
 					}
 				} while (!connected && (info = info->ai_next) != NULL);
 				if (connected) {
-					peeraddr = "";
+					// numeric address of the peer we are connected to,
+					// as retrievepeername() gives it for accepted connections
+					char ip[NI_MAXHOST];
+					if (getnameinfo(info->ai_addr, info->ai_addrlen, ip, sizeof(ip),
+					    NULL, 0, NI_NUMERICHOST) == 0) {
+						peeraddr = ip;
+					} else {
+						peeraddr = "";
+					}
 					if (info->ai_canonname != NULL) {
 						peername = info->ai_canonname;
 					} else {
