@@ -40,10 +40,10 @@ namespace bwct
 		if (!comp && !iscomp)
 			throw Error("decompressread uncompressed file");
 		ssize_t nread = 0;
-		for (int i = 0; i <= data.max; i++) {
-			ssize_t res = readn(data[i].iov_base, data[i].iov_len);
+		for (const auto& iov : data) {
+			ssize_t res = readn(iov.iov_base, iov.iov_len);
 			nread += res;
-			if (res != (ssize_t)data[i].iov_len)
+			if (res != (ssize_t)iov.iov_len)
 				return nread;
 			}
 		return nread;
@@ -53,10 +53,10 @@ namespace bwct
 	Cmpfile::writev(SArray<struct iovec>& data)
 	{
 		ssize_t nwritten = 0;
-		for (int i = 0; i <= data.max; i++) {
-			ssize_t res = writen(data[i].iov_base, data[i].iov_len);
+		for (const auto& iov : data) {
+			ssize_t res = writen(iov.iov_base, iov.iov_len);
 			nwritten += res;
-			if (res != (ssize_t)data[i].iov_len)
+			if (res != (ssize_t)iov.iov_len)
 				return nwritten;
 			}
 		return nwritten;

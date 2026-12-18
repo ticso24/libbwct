@@ -172,7 +172,10 @@ namespace bwct
 			close();
 		}
 
-		for (int i = 0; i <= names.max && !connected; i++) {
+		for (const String& name : names) {
+			if (connected) {
+				break;
+			}
 			struct addrinfo *info;
 			struct addrinfo *infosave;
 			struct addrinfo hints;
@@ -181,7 +184,7 @@ namespace bwct
 			int res;
 			int val;
 
-			cname = (names[i].length() == 0) ? NULL : names[i].c_str();
+			cname = (name.length() == 0) ? NULL : name.c_str();
 			cport = (port.length() == 0) ? NULL : port.c_str();
 			bzero(&hints, sizeof(hints));
 			hints.ai_flags = AI_CANONNAME;
@@ -190,7 +193,7 @@ namespace bwct
 			res = getaddrinfo(cname, cport, &hints, &info);
 			infosave = info;
 			if (res != 0) {
-				syslog(LOG_NOTICE, "getaddrinfo failed for %s: %s", names[i].c_str(), gai_strerror(res));
+				syslog(LOG_NOTICE, "getaddrinfo failed for %s: %s", name.c_str(), gai_strerror(res));
 				lasterr = EHOSTUNREACH;
 			} else {
 				do {
@@ -250,7 +253,7 @@ namespace bwct
 					if (info->ai_canonname != NULL) {
 						peername = info->ai_canonname;
 					} else {
-						peername = names[i];
+						peername = name;
 					}
 					peerport = port;
 				}
@@ -578,14 +581,14 @@ namespace bwct
 
 	Network::Listen::~Listen()
 	{
-		for (int i = 0; i <= lfds.max; i++) {
+		for (int lfd : lfds) {
 			for (int j = 0; j <= fdescs_to_close.max; j++) {
-				if (fdescs_to_close[j] == lfds[i]) {
+				if (fdescs_to_close[j] == lfd) {
 					fdescs_to_close.erase(j);
 					j--;
 				}
 			}
-			close(lfds[i]);
+			close(lfd);
 		}
 	}
 
@@ -648,8 +651,8 @@ namespace bwct
 						if (child == 0) {
 							try {
 								/// close listen FDs
-								for (int j = 0; j <= fdescs_to_close.max; j++) {
-									close(fdescs_to_close[j]);
+								for (int fd : fdescs_to_close) {
+									close(fd);
 								}
 								/// process request
 								FTask *newthread = newtask();

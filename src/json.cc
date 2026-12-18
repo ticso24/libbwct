@@ -581,9 +581,9 @@ namespace bwct
 				auto* aarray = &std::get<AArray<JSON>>(data);
 #endif
 				Array<String> keys = aarray->getkeys(true);
-				for (int i = 0; i <= keys.max; i++) {
-					String subpath = path + "[\"" + keys[i] + "\"]";
-					(*aarray)[keys[i]].create_table(val, subpath);
+				for (const auto& key : keys) {
+					String subpath = path + "[\"" + key + "\"]";
+					(*aarray)[key].create_table(val, subpath);
 				}
 			}
 			break;
@@ -617,12 +617,8 @@ namespace bwct
 	JSON::ESC(const String& val)
 	{
 		String ret;
-		const char* plh;
-		uint8_t tmp;
-
-		plh = val.c_str();
-		for (size_t i = 0; i < val.length(); i++) {
-			tmp = plh[i];
+		for (const char c : val) {
+			uint8_t tmp = (uint8_t)c;
 
 			switch (tmp) {
 			case '\\':

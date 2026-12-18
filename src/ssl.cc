@@ -672,8 +672,7 @@ namespace bwct
 		// This callback runs concurrently for all connections of this context:
 		// don't store anything in the (shared) context, and let *out point into
 		// the client's buffer 'in', which stays valid during the handshake.
-		for (int64_t i = 0; i <= ALPN_options.max; i++) {
-			const String& option = ALPN_options[i];
+		for (const String& option : ALPN_options) {
 			for (unsigned int j = 0; (j < inlen) && ((j + in[j]) < inlen); j += in[j] + 1) {
 				if (in[j] == option.length() &&
 				    memcmp(&in[j + 1], option.c_str(), in[j]) == 0) {
@@ -701,20 +700,20 @@ namespace bwct
 		certselection = ncertselection;
 		// cleanup loaded certfiles
 		Array<String> certkeys = sslContexts.getkeys();
-		for (int64_t i = 0; i <= certkeys.max; i++) {
-			SSL_CTX_free(sslContexts[certkeys[i]]);
+		for (const auto& certkey : certkeys) {
+			SSL_CTX_free(sslContexts[certkey]);
 		}
 		sslContexts.clear();
 		// init subcontexts
 		auto cn = ncerts.getkeys();
 		Stat filestatus;
-		for (int64_t i = 0; i <= cn.max; i++) {
-			String certfile = certs[cn[i]];
+		for (const auto& name : cn) {
+			String certfile = certs[name];
 			if (!sslContexts.contains(certfile)) {
 				int ret = filestatus.lstat(certfile);
 				if (ret == 0 && filestatus.is_reg()) {
 					// setup a new sslContext
-					syslog(LOG_INFO, "SSL: loading certfile: %s for %s", certfile.c_str(), cn[i].c_str());
+					syslog(LOG_INFO, "SSL: loading certfile: %s for %s", certfile.c_str(), name.c_str());
 					SSL_CTX* newsslContext = NULL;
 					newsslContext = initCTX(certfile, certfile, certfile, ALPN_options);
 					if (newsslContext == NULL) {
@@ -722,10 +721,10 @@ namespace bwct
 					}
 					sslContexts[certfile] = newsslContext;
 				} else {
-					syslog(LOG_EMERG, "SSL: loading certfile failed (not a regular file): %s for %s", certfile.c_str(), cn[i].c_str());
+					syslog(LOG_EMERG, "SSL: loading certfile failed (not a regular file): %s for %s", certfile.c_str(), name.c_str());
 				}
 			} else {
-				syslog(LOG_INFO, "SSL: already loaded certfile: %s for %s", certfile.c_str(), cn[i].c_str());
+				syslog(LOG_INFO, "SSL: already loaded certfile: %s for %s", certfile.c_str(), name.c_str());
 			}
 		}
 	}

@@ -47,8 +47,8 @@ namespace bwct
 			stop_threads = true;
 			queue_cv.broadcast();
 		}
-		for (int i = 0; i <= workers.max; i++) {
-			workers[i].join();
+		for (auto& worker : workers) {
+			worker.join();
 		}
 	}
 

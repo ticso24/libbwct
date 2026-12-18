@@ -75,9 +75,10 @@ namespace bwct
 		if (get_inactive() == 0) {
 			// test if we are already running by one of our workers
 			auto thread = std::this_thread::get_id();
-			for (int i = 0; async && i <= workers.max; i++) {
-				if (thread == workers[i].get_id()) {
+			for (const auto& worker : workers) {
+				if (thread == worker.get_id()) {
 					async = false;
+					break;
 				}
 			}
 		}
