@@ -351,20 +351,16 @@ namespace bwct
 		buflen = directsize;
 
 		size_t rhssize = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				rhssize += rhs[i].ln;
-			}
+		for (const auto& [i, str] : rhs.existing()) {
+			rhssize += str.ln;
 		}
 		bufsize(rhssize + 1);
 		char *d = get_data();
 		d[0] = '\0';
 		size_t size = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				memcpy(d + size, rhs[i].get_data(), rhs[i].ln + 1);
-				size += rhs[i].ln;
-			}
+		for (const auto& [i, str] : rhs.existing()) {
+			memcpy(d + size, str.get_data(), str.ln + 1);
+			size += str.ln;
 		}
 		ln = size;
 	}
@@ -373,10 +369,8 @@ namespace bwct
 	String::operator= (const Array<String>& rhs)
 	{
 		size_t rhssize = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				rhssize += rhs[i].ln;
-			}
+		for (const auto& [i, str] : rhs.existing()) {
+			rhssize += str.ln;
 		}
 		if (rhssize == 0) {
 			free_data();
@@ -386,11 +380,9 @@ namespace bwct
 		char* d = get_data();
 		d[0] = '\0';
 		size_t size = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				memcpy(d + size, rhs[i].get_data(), rhs[i].ln + 1);
-				size += rhs[i].ln;
-			}
+		for (const auto& [i, str] : rhs.existing()) {
+			memcpy(d + size, str.get_data(), str.ln + 1);
+			size += str.ln;
 		}
 		ln = size;
 		return *this;
@@ -862,10 +854,8 @@ namespace bwct
 	String::join (const Array<String>& rhs, const String &bind)
 	{
 		size_t rhssize = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				rhssize += rhs[i].ln;
-			}
+		for (const auto& [i, str] : rhs.existing()) {
+			rhssize += str.ln;
 		}
 		if (rhs.max < 0) {
 			free_data();
@@ -875,14 +865,12 @@ namespace bwct
 		char* d = get_data();
 		d[0] = '\0';
 		size_t size = 0;
-		for (int i = 0; i <= rhs.max; i++) {
-			if(rhs.exists(i)) {
-				memcpy(d + size, rhs[i].get_data(), rhs[i].ln + 1);
-				size += rhs[i].ln;
-				if (i < rhs.max) {
-					memcpy(d + size, bind.get_data(), bind.ln + 1);
-					size += bind.ln;
-				}
+		for (const auto& [i, str] : rhs.existing()) {
+			memcpy(d + size, str.get_data(), str.ln + 1);
+			size += str.ln;
+			if (i < rhs.max) {
+				memcpy(d + size, bind.get_data(), bind.ln + 1);
+				size += bind.ln;
 			}
 		}
 		ln = size;

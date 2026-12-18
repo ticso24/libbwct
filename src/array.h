@@ -10,6 +10,7 @@
 
 #include "tool.h"
 #include <iterator>
+#include <utility>
 
 namespace bwct
 {
@@ -35,6 +36,14 @@ namespace bwct
 		private:
 			T** pos;
 
+			// a NULL slot (see exists()) has no element to refer to
+			static T* checked(T* p) {
+				if (p == NULL) {
+					throw Error("Array::iterator: element is NULL, see exists() and existing()");
+				}
+				return p;
+			}
+
 		public:
 			// a default constructed iterator is singular, it may only be assigned
 			Iterator() noexcept : pos(NULL) {}
@@ -55,11 +64,11 @@ namespace bwct
 			}
 
 			pointer operator->() const {
-				return *pos;
+				return checked(*pos);
 			}
 
 			reference operator*() const {
-				return **pos;
+				return *checked(*pos);
 			}
 
 			Iterator& operator--() {
@@ -95,7 +104,7 @@ namespace bwct
 			}
 
 			reference operator[](difference_type i) const {
-				return *(pos[i]);
+				return *checked(pos[i]);
 			}
 
 			friend Iterator operator+(Iterator a, difference_type b) {
@@ -144,6 +153,87 @@ namespace bwct
 
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
+
+		// range over the existing elements only, NULL slots are skipped;
+		// gives (index, element) pairs:
+		//	for (auto [i, val] : array.existing()) ...
+		template <bool IsConst>
+		class Existing {
+		public:
+			using reference = typename std::conditional_t<IsConst, const T&, T&>;
+			using value_type = std::pair<int, reference>;
+
+			class Iterator {
+			private:
+				T* const* elements;
+				int pos;
+				int last;
+
+				void skip() noexcept {
+					while (pos <= last && elements[pos] == NULL) {
+						pos++;
+					}
+				}
+
+			public:
+				using iterator_category = std::forward_iterator_tag;
+				using value_type        = typename Existing::value_type;
+				using reference         = value_type;
+				using pointer           = void;
+				using difference_type   = std::ptrdiff_t;
+
+				Iterator() noexcept : elements(NULL), pos(0), last(-1) {}
+				Iterator(T* const* relements, int rpos, int rlast) noexcept
+				    : elements(relements), pos(rpos), last(rlast) {
+					skip();
+				}
+
+				value_type operator*() const {
+					return value_type(pos, *elements[pos]);
+				}
+
+				Iterator& operator++() noexcept {
+					pos++;
+					skip();
+					return *this;
+				}
+
+				Iterator operator++(int) noexcept {
+					Iterator tmp = *this;
+					++(*this);
+					return tmp;
+				}
+
+				friend bool operator== (const Iterator& a, const Iterator& b) noexcept {
+					return a.pos == b.pos;
+				}
+
+				friend bool operator!= (const Iterator& a, const Iterator& b) noexcept {
+					return a.pos != b.pos;
+				}
+			};
+
+		private:
+			using ArrayPtr = typename std::conditional_t<IsConst, const Array<T>*, Array<T>*>;
+			ArrayPtr arr;
+
+		public:
+			explicit Existing(ArrayPtr rarr) noexcept : arr(rarr) {}
+
+			Iterator begin() const noexcept {
+				return Iterator(arr->elements, 0, arr->max);
+			}
+			Iterator end() const noexcept {
+				return Iterator(arr->elements, arr->max + 1, arr->max);
+			}
+		};
+
+		Existing<false> existing() noexcept {
+			return Existing<false>(this);
+		}
+		Existing<true> existing() const noexcept {
+			return Existing<true>(this);
+		}
 		// the types the standard library expects from a container
 		// (std::back_inserter, std::stack, std::queue, ...); size_type is
 		// int like size() and the index operators
