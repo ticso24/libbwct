@@ -13,13 +13,31 @@
 namespace bwct
 {
 
-	/* simplified array for scalar data types */
+	/*
+	 * simplified array for scalar and other trivial data types
+	 * (e.g. struct iovec): elements are moved with memmove()/realloc()
+	 * and new elements are zero filled, so T must be trivially copyable
+	 * and all bits 0 must be a valid value
+	 */
 	template <class T>
 	class SArray : public Base {
+		static_assert(std::is_trivially_copyable<T>::value &&
+		    std::is_trivially_default_constructible<T>::value,
+		    "type must be trivially copyable and trivially default constructible");
 	private:
 		int num_elem;
 		T *elements;
 		void setsize(const int i);
+		// scalars with (), so emplace_back(int) still works for SArray<char>,
+		// aggregates like struct iovec with {}
+		template <typename... Args>
+		static T make(Args&&... args) {
+			if constexpr (std::is_constructible<T, Args&&...>::value) {
+				return T(std::forward<Args>(args)...);
+			} else {
+				return T{std::forward<Args>(args)...};
+			}
+		}
 
 	public:
 		template <bool IsConst>
@@ -260,7 +278,7 @@ namespace bwct
 		size_type max_size() const noexcept {
 			return INT_MAX;
 		}
-		// new elements are 0 or value
+		// new elements are 0 (T()) or value
 		void resize(int n, T value = T());
 		// exchanges the content, no element is copied
 		void swap(SArray& other) noexcept;
@@ -276,8 +294,6 @@ namespace bwct
 	template <class T>
 	SArray<T>::SArray () noexcept
 	{
-		static_assert(std::is_scalar<T>::value, "type must be scalar");
-
 		max = -1;
 		num_elem = 0;
 		elements = NULL;
@@ -286,8 +302,6 @@ namespace bwct
 	template <class T>
 	SArray<T>::SArray (const SArray &src) : Base()
 	{
-		static_assert(std::is_scalar<T>::value, "type must be scalar");
-
 		max = src.max;
 		num_elem = src.num_elem;
 		elements = NULL;
@@ -314,8 +328,6 @@ namespace bwct
 	template <class T>
 	SArray<T>::SArray (SArray &&src) noexcept : Base()
 	{
-		static_assert(std::is_scalar<T>::value, "type must be scalar");
-
 		max = src.max;
 		src.max = -1;
 		num_elem = src.num_elem;
@@ -523,7 +535,7 @@ namespace bwct
 	T&
 	SArray<T>::emplace_back(Args&&... args) {
 		// construct first, args may refer to one of our elements
-		T value(std::forward<Args>(args)...);
+		T value = make(std::forward<Args>(args)...);
 		setsize(max + 1);
 		elements[++max] = value;
 		return elements[max];
@@ -533,7 +545,7 @@ namespace bwct
 	template <typename... Args>
 	typename SArray<T>::iterator
 	SArray<T>::emplace(const_iterator pos, Args&&... args) {
-		return insert(pos, T(std::forward<Args>(args)...));
+		return insert(pos, make(std::forward<Args>(args)...));
 	}
 
 	template <class T>
@@ -546,7 +558,7 @@ namespace bwct
 		if (i <= max) {
 			memmove(&elements[i + 1], &elements[i], sizeof(T) * (max - i + 1));
 			max++;
-			elements[i] = 0;
+			elements[i] = T();
 		}
 	}
 
