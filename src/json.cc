@@ -187,6 +187,14 @@ namespace bwct
 		return (*p == '\0');
 	}
 
+	void
+	JSON::check_number(const String& num)
+	{
+		if (!json_number_valid(num.c_str())) {
+			throw Error(S + "JSON: \"" + num + "\" is not a valid number");
+		}
+	}
+
 	String
 	JSON::parsestring(Parserargs& args)
 	{
@@ -593,7 +601,12 @@ namespace bwct
 #endif
 			for (int i = 0; i <= array->max; i++) {
 				String subpath = path + "[" + i + "]";
-				(*array)[i].create_table(val, subpath);
+				if (array->exists(i)) {
+					(*array)[i].create_table(val, subpath);
+				} else {
+					// a NULL slot is handled like null
+					val[subpath] = JSON();
+				}
 			}
 			break;
 		}
@@ -617,8 +630,53 @@ namespace bwct
 	JSON::ESC(const String& val)
 	{
 		String ret;
-		for (const char c : val) {
-			uint8_t tmp = (uint8_t)c;
+		const uint8_t* p = (const uint8_t*)val.c_str();
+		const size_t len = val.length();
+		for (size_t i = 0; i < len;) {
+			uint8_t tmp = p[i];
+
+			if (tmp >= 0x80) {
+				// JSON text must be UTF-8: copy valid sequences, replace
+				// anything else (stray continuation bytes, truncated or
+				// overlong sequences, surrogates, > U+10FFFF) by U+FFFD
+				size_t seqlen = 0;
+				uint32_t cp = 0;
+				uint32_t mincp = 0;
+				if ((tmp & 0xe0) == 0xc0) {
+					seqlen = 2;
+					cp = tmp & 0x1f;
+					mincp = 0x80;
+				} else if ((tmp & 0xf0) == 0xe0) {
+					seqlen = 3;
+					cp = tmp & 0x0f;
+					mincp = 0x800;
+				} else if ((tmp & 0xf8) == 0xf0) {
+					seqlen = 4;
+					cp = tmp & 0x07;
+					mincp = 0x10000;
+				}
+				bool valid = (seqlen != 0 && i + seqlen <= len);
+				for (size_t k = 1; valid && k < seqlen; k++) {
+					if ((p[i + k] & 0xc0) != 0x80) {
+						valid = false;
+					} else {
+						cp = (cp << 6) | (p[i + k] & 0x3f);
+					}
+				}
+				if (valid && (cp < mincp || cp > 0x10ffff ||
+				    (cp >= 0xd800 && cp <= 0xdfff))) {
+					valid = false;
+				}
+				if (valid) {
+					ret.append((const char*)&p[i], seqlen);
+					i += seqlen;
+				} else {
+					ret += "\xef\xbf\xbd";
+					i++;
+				}
+				continue;
+			}
+			i++;
 
 			switch (tmp) {
 			case '\\':
@@ -754,7 +812,12 @@ namespace bwct
 					if (formated) {
 						val += indentx;
 					}
-					(*array)[i].int_generate(val, formated, level + 1);
+					// a NULL slot (see Array::exists()) is written as null
+					if (array->exists(i)) {
+						(*array)[i].int_generate(val, formated, level + 1);
+					} else {
+						val += "null";
+					}
 					if (i != array->max) {
 						if (formated) {
 							val += S + ",\n";

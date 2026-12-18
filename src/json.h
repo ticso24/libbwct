@@ -84,6 +84,8 @@ namespace bwct
 		String parsestring(Parserargs& args);
 
 		static String ESC(const String& val);
+		// throws if num does not follow the JSON number grammar
+		static void check_number(const String& num);
 		void int_generate(String& val, bool formated, int level) const;
 
 	public:
@@ -116,6 +118,9 @@ namespace bwct
 				if (!std::isfinite(rh)) {
 					throw Error("JSON: NaN or Inf can not be stored as number");
 				}
+			} else if constexpr (!std::is_arithmetic_v<T>) {
+				// text is stored as is, it must be a valid JSON number
+				check_number(rh);
 			}
 #ifdef WITH_VARIANT
 			data.emplace<(int)Type::number>(rh);
