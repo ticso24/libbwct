@@ -308,9 +308,9 @@ namespace bwct
 		void pasteptr(const size_type i, T* ptr);
 		bool operator==(const Array &lh) const noexcept;
 		bool operator!=(const Array &lh) const noexcept;
-		const Array<T>& operator=(const Array &lh);
-		const Array<T>& operator=(Array &&lh) noexcept;
-		const Array<T>& operator=(std::initializer_list<T> ilist);
+		Array<T>& operator=(const Array &lh);
+		Array<T>& operator=(Array &&lh) noexcept;
+		Array<T>& operator=(std::initializer_list<T> ilist);
 		// at() and the const operator[] throw for an index >= size(),
 		// the non-const operator[] grows the array up to the index
 		T& at(const size_type i);
@@ -748,7 +748,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const Array<T>&
+	Array<T>&
 	Array<T>::operator=(const Array &lh)
 	{
 		if (this == &lh) {
@@ -773,7 +773,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const Array<T>&
+	Array<T>&
 	Array<T>::operator=(Array &&lh) noexcept
 	{
 		// take over lh first and release our old content afterwards:
@@ -787,7 +787,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const Array<T>& Array<T>::operator=(std::initializer_list<T> ilist)
+	Array<T>& Array<T>::operator=(std::initializer_list<T> ilist)
 	{
 		clear();
 		for (auto& x: ilist) {

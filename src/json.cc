@@ -1019,7 +1019,7 @@ namespace bwct
 		}
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(const JSON& rh)
 	{
 #ifdef WITH_VARIANT
@@ -1058,7 +1058,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(JSON&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
@@ -1090,7 +1090,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(bool rh) noexcept
 	{
 #ifdef WITH_VARIANT
@@ -1103,7 +1103,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(const char* rh)
 	{
 #ifdef WITH_VARIANT
@@ -1120,7 +1120,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(const String& rh)
 	{
 #ifdef WITH_VARIANT
@@ -1137,7 +1137,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(String&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
@@ -1152,7 +1152,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(int64_t rh)
 	{
 #ifdef WITH_VARIANT
@@ -1166,7 +1166,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(const Array<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
@@ -1181,7 +1181,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(Array<JSON>&& rh) noexcept
 	{
 #ifdef WITH_VARIANT
@@ -1196,7 +1196,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(const AArray<JSON>& rh)
 	{
 #ifdef WITH_VARIANT
@@ -1211,7 +1211,7 @@ namespace bwct
 		return *this;
 	}
 
-	const JSON&
+	JSON&
 	JSON::operator=(AArray<JSON>&& rh) noexcept
 	{
 #ifdef WITH_VARIANT

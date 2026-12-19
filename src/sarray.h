@@ -235,9 +235,9 @@ namespace bwct
 		template<class InputIt>
 		iterator insert(const_iterator pos, InputIt first, InputIt last);
 		iterator insert(const_iterator pos, std::initializer_list<T> ilist);
-		const SArray& operator= (const SArray &src);
-		const SArray& operator= (SArray &&src) noexcept;
-		const SArray<T>& operator=(std::initializer_list<T> ilist);
+		SArray& operator= (const SArray &src);
+		SArray& operator= (SArray &&src) noexcept;
+		SArray<T>& operator=(std::initializer_list<T> ilist);
 		SArray<T>& operator<<(T rh);
 		SArray<T>& operator<<(const SArray<T>& rh);
 		// at() and the const operator[] throw for an index >= size(),
@@ -369,7 +369,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const SArray<T>&
+	SArray<T>&
 	SArray<T>::operator= (const SArray &src)
 	{
 		if (this == &src) {
@@ -391,7 +391,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const SArray<T>&
+	SArray<T>&
 	SArray<T>::operator= (SArray &&src) noexcept {
 
 		// take over src first, our old content is released with tmp
@@ -403,7 +403,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const SArray<T>& SArray<T>::operator=(std::initializer_list<T> ilist)
+	SArray<T>& SArray<T>::operator=(std::initializer_list<T> ilist)
 	{
 		clear();
 		for (auto& x: ilist) {

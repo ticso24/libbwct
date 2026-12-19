@@ -503,7 +503,7 @@ namespace bwct
 		return S_ISDIR(s.mode);
 	}
 
-	const Stat&
+	Stat&
 	Stat::operator=(const struct stat& st) {
 		init(&st);
 		return (*this);

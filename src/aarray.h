@@ -208,9 +208,9 @@ namespace bwct
 		const T& at(const K& key) const;
 		T& operator[](const K& key);
 		const T& operator[](const K& key) const;
-		const AArray<T, K, buckets>& operator=(const AArray<T, K, buckets>& rhs);
-		const AArray<T, K, buckets>& operator=(AArray<T, K, buckets>&& rhs) noexcept;
-		const AArray<T, K, buckets>& operator=(std::initializer_list<std::pair<K, T>> ilist);
+		AArray<T, K, buckets>& operator=(const AArray<T, K, buckets>& rhs);
+		AArray<T, K, buckets>& operator=(AArray<T, K, buckets>&& rhs) noexcept;
+		AArray<T, K, buckets>& operator=(std::initializer_list<std::pair<K, T>> ilist);
 		[[deprecated("use contains()")]] [[nodiscard]] bool exists(const K& key) const noexcept;
 		[[nodiscard]] bool contains(const K& key) const noexcept;
 		// 1 or 0, like std::unordered_map
@@ -353,7 +353,7 @@ namespace bwct
 	}
 
 	template <class T, class K, size_t buckets>
-	const AArray<T, K, buckets>&
+	AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(AArray<T, K, buckets>&& rhs) noexcept
 	{
 		if (this == &rhs) {
@@ -370,7 +370,7 @@ namespace bwct
 	}
 
 	template <class T, class K, size_t buckets>
-	const AArray<T, K, buckets>&
+	AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(const AArray<T, K, buckets>& rhs)
 	{
 		if (this == &rhs) {
@@ -385,7 +385,7 @@ namespace bwct
 	}
 
 	template <class T, class K, size_t buckets>
-	const AArray<T, K, buckets>&
+	AArray<T, K, buckets>&
 	AArray<T, K, buckets>::operator=(std::initializer_list<std::pair<K, T>> ilist)
 	{
 		// replace the whole content, like the other assignments do

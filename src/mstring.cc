@@ -365,7 +365,7 @@ namespace bwct
 		ln = size;
 	}
 
-	const String&
+	String&
 	String::operator= (const Array<String>& rhs)
 	{
 		size_t rhssize = 0;
@@ -388,7 +388,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (const String &rhs)
 	{
 		if (this == &rhs) {
@@ -404,7 +404,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (String &&rhs) noexcept
 	{
 		if (this == &rhs) {
@@ -425,14 +425,14 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (char *rhs)
 	{
 		*this = (const char*) rhs;
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (const char *rhs)
 	{
 		if (rhs == NULL) {
@@ -446,7 +446,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (bool rhs)
 	{
 		bufsize(directsize);
@@ -461,7 +461,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (unsigned int rhs)
 	{
 		bufsize(32);
@@ -470,7 +470,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (unsigned long rhs)
 	{
 		bufsize(32);
@@ -479,7 +479,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (unsigned long long rhs)
 	{
 		bufsize(32);
@@ -488,7 +488,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (double rhs)
 	{
 		bufsize(32);
@@ -497,7 +497,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (const void *rhs)
 	{
 		bufsize(32);
@@ -506,7 +506,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (File rhs)
 	{
 		String tmp(rhs);
@@ -514,14 +514,14 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (const JSON& rhs)
 	{
 		*this = rhs.get_str();
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator= (const std::wstring& rhs)
 	{
 		String tmp(rhs);
@@ -529,7 +529,7 @@ namespace bwct
 		return *this;
 	}
 
-	const String&
+	String&
 	String::operator=(const std::string& rhs) {
 		// stop at an embedded NUL like add_memory(), copying it made
 		// length() disagree with strlen(c_str())

@@ -115,17 +115,17 @@ namespace bwct
 		[[nodiscard]] std::vector<const JSON*> query(const String& path, std::vector<String>* paths = nullptr) const;
 		[[nodiscard]] std::vector<JSON*> query(const String& path, std::vector<String>* paths = nullptr);
 
-		const JSON& operator=(const JSON& rh);
-		const JSON& operator=(JSON&& rh) noexcept;
-		const JSON& operator=(bool rh) noexcept;
-		const JSON& operator=(const String& rh);
-		const JSON& operator=(String&& rh) noexcept;
-		const JSON& operator=(const char* rh);
-		const JSON& operator=(int64_t rh);
-		const JSON& operator=(const Array<JSON>& rh);
-		const JSON& operator=(Array<JSON>&& rh) noexcept;
-		const JSON& operator=(const AArray<JSON>& rh);
-		const JSON& operator=(AArray<JSON>&& rh) noexcept;
+		JSON& operator=(const JSON& rh);
+		JSON& operator=(JSON&& rh) noexcept;
+		JSON& operator=(bool rh) noexcept;
+		JSON& operator=(const String& rh);
+		JSON& operator=(String&& rh) noexcept;
+		JSON& operator=(const char* rh);
+		JSON& operator=(int64_t rh);
+		JSON& operator=(const Array<JSON>& rh);
+		JSON& operator=(Array<JSON>&& rh) noexcept;
+		JSON& operator=(const AArray<JSON>& rh);
+		JSON& operator=(AArray<JSON>&& rh) noexcept;
 		const JSON& set_null() noexcept;
 
 		template <class T>

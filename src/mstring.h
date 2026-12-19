@@ -399,23 +399,23 @@ namespace bwct
 		}
 		void add_uint32(uint32_t data);
 		void add_memory(const void* data, size_t len);
-		const String& operator= (const String &rhs);
-		const String& operator= (String &&rhs) noexcept;
-		const String& operator= (const Array<String>& rhs);
-		const String& operator= (char *rhs);
-		const String& operator= (const char *rhs);
-		const String& operator= (bool rhs);
-		const String& operator= (unsigned int rhs);
-		const String& operator= (unsigned long rhs);
-		const String& operator= (unsigned long long rhs);
-		const String& operator= (double rhs);
-		const String& operator= (const void *rhs);
-		const String& operator= (File rhs);
-		const String& operator= (const JSON& rhs);
-		const String& operator= (const std::wstring& rhs);
-		const String& operator=(const std::string& rhs);
+		String& operator= (const String &rhs);
+		String& operator= (String &&rhs) noexcept;
+		String& operator= (const Array<String>& rhs);
+		String& operator= (char *rhs);
+		String& operator= (const char *rhs);
+		String& operator= (bool rhs);
+		String& operator= (unsigned int rhs);
+		String& operator= (unsigned long rhs);
+		String& operator= (unsigned long long rhs);
+		String& operator= (double rhs);
+		String& operator= (const void *rhs);
+		String& operator= (File rhs);
+		String& operator= (const JSON& rhs);
+		String& operator= (const std::wstring& rhs);
+		String& operator=(const std::string& rhs);
 		template <class T>
-		const String& operator=(const T &rhs);
+		String& operator=(const T &rhs);
 		const String& join (const Array<String>& rhs, const String &bind);
 		size_t length() const {
 			return ln;
@@ -628,7 +628,7 @@ namespace bwct
 	}
 
 	template <class T>
-	const String&
+	String&
 	String::operator=(const T& rhs) {
 		const char* rstr = rhs.c_str();
 

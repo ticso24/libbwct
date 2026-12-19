@@ -86,7 +86,7 @@ namespace bwct
 	class Stat : public Base {
 	private:
 		void init(const struct stat *sp);
-		const Stat& operator=(const struct stat& st);
+		Stat& operator=(const struct stat& st);
 	public:
 		struct {
 			uint64_t dev;
