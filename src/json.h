@@ -169,6 +169,21 @@ namespace bwct
 		[[nodiscard]] bool is_array() const noexcept;
 		[[nodiscard]] bool is_boolean() const noexcept;
 		[[nodiscard]] const String& get_numstr() const;
+		// numbers, from the stored text without exceptions:
+		// true for numbers with an integral value of any size (also 2.0 and 1e3)
+		[[nodiscard]] bool is_integer() const;
+		// the fractional part is truncated, values outside the range are
+		// limited to it (negative values give 0 as uint64_t)
+		[[nodiscard]] int64_t get_int64() const;
+		[[nodiscard]] uint64_t get_uint64() const;
+		// the nearest double, +-HUGE_VAL if too large
+		[[nodiscard]] double get_double() const;
+		// exact comparison of numbers of any size: <0, 0 or >0, so that
+		// 10, 10.0 and 1e1 are equal and -0 equals 0 (exponents beyond
+		// +-2^61 are limited to that)
+		[[nodiscard]] int compare_number(const JSON& rh) const;
+		// the same for number texts, throws Error if one is not a JSON number
+		[[nodiscard]] static int compare_number(const String& lh, const String& rh);
 		[[nodiscard]] const String& get_str() const;
 		[[nodiscard]] const char* c_str() const;
 		[[nodiscard]] const Array<JSON>& get_array() const;

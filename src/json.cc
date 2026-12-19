@@ -187,6 +187,180 @@ namespace bwct
 		return (*p == '\0');
 	}
 
+	// a valid JSON number as digits * 10^exp: digits without leading and
+	// trailing zeros, empty for 0
+	struct Decimal {
+		bool neg = false;
+		std::string digits;
+		int64_t exp = 0;
+	};
+
+	static Decimal
+	decimal(const char* p)
+	{
+		// larger exponents are limited to this, far more than any number
+		// text in memory can need, and no overflow below
+		const int64_t explimit = INT64_MAX / 4;
+		Decimal ret;
+		if (*p == '-') {
+			ret.neg = true;
+			p++;
+		}
+		int64_t fraclen = 0;
+		bool frac = false;
+		for (; (*p >= '0' && *p <= '9') || *p == '.'; p++) {
+			if (*p == '.') {
+				frac = true;
+				continue;
+			}
+			if (!ret.digits.empty() || *p != '0') {
+				ret.digits.push_back(*p);
+			}
+			if (frac) {
+				fraclen++;
+			}
+		}
+		int64_t e = 0;
+		if (*p == 'e' || *p == 'E') {
+			p++;
+			bool eneg = (*p == '-');
+			if (*p == '+' || *p == '-') {
+				p++;
+			}
+			for (; *p >= '0' && *p <= '9'; p++) {
+				e = (e <= (explimit - 9) / 10) ? e * 10 + (*p - '0') : explimit;
+			}
+			if (eneg) {
+				e = -e;
+			}
+		}
+		ret.exp = e - fraclen;
+		size_t len = ret.digits.size();
+		while (len > 0 && ret.digits[len - 1] == '0') {
+			len--;
+			ret.exp++;
+		}
+		ret.digits.resize(len);
+		if (ret.digits.empty()) {
+			// -0 is 0
+			ret.neg = false;
+			ret.exp = 0;
+		}
+		return ret;
+	}
+
+	// magnitude of the integral part, limited to max
+	static uint64_t
+	decimal_integral(const Decimal& d, uint64_t max)
+	{
+		int64_t intlen = (int64_t)d.digits.size() + d.exp;
+		if (d.digits.empty() || intlen <= 0) {
+			return 0;
+		}
+		if (intlen > 20) {
+			return max;
+		}
+		uint64_t ret = 0;
+		for (int64_t i = 0; i < intlen; i++) {
+			unsigned digit = (i < (int64_t)d.digits.size()) ? d.digits[i] - '0' : 0;
+			if (ret > (max - digit) / 10) {
+				return max;
+			}
+			ret = ret * 10 + digit;
+		}
+		return ret;
+	}
+
+	static int
+	decimal_compare(const Decimal& a, const Decimal& b)
+	{
+		int sa = a.digits.empty() ? 0 : (a.neg ? -1 : 1);
+		int sb = b.digits.empty() ? 0 : (b.neg ? -1 : 1);
+		if (sa != sb || sa == 0) {
+			return (sa < sb) ? -1 : (sa > sb);
+		}
+		int ret = 0;
+		// position of the first digit decides first, then the digits
+		int64_t ma = (int64_t)a.digits.size() + a.exp;
+		int64_t mb = (int64_t)b.digits.size() + b.exp;
+		if (ma != mb) {
+			ret = (ma < mb) ? -1 : 1;
+		} else {
+			size_t n = std::max(a.digits.size(), b.digits.size());
+			for (size_t i = 0; i < n && ret == 0; i++) {
+				char ca = (i < a.digits.size()) ? a.digits[i] : '0';
+				char cb = (i < b.digits.size()) ? b.digits[i] : '0';
+				ret = (ca < cb) ? -1 : (ca > cb);
+			}
+		}
+		return sa * ret;
+	}
+
+	bool
+	JSON::is_integer() const
+	{
+		if (!is_number()) {
+			return false;
+		}
+		Decimal d = decimal(get_numstr().c_str());
+		return d.exp >= 0;
+	}
+
+	int64_t
+	JSON::get_int64() const
+	{
+		Decimal d = decimal(get_numstr().c_str());
+		if (d.neg) {
+			uint64_t mag = decimal_integral(d, (uint64_t)INT64_MAX + 1);
+			return (mag == (uint64_t)INT64_MAX + 1) ? INT64_MIN : -(int64_t)mag;
+		}
+		return (int64_t)decimal_integral(d, INT64_MAX);
+	}
+
+	uint64_t
+	JSON::get_uint64() const
+	{
+		Decimal d = decimal(get_numstr().c_str());
+		if (d.neg) {
+			return 0;
+		}
+		return decimal_integral(d, UINT64_MAX);
+	}
+
+	double
+	JSON::get_double() const
+	{
+		const String& num = get_numstr();
+		Decimal d = decimal(num.c_str());
+		if (d.digits.empty()) {
+			// -0 as strtod() gives it
+			return (num[0] == '-') ? -0.0 : 0.0;
+		}
+		// without decimal point, so that the locale doesn't matter
+		std::string txt;
+		if (d.neg) {
+			txt.push_back('-');
+		}
+		txt += d.digits;
+		txt += 'e';
+		txt += std::to_string(std::max<int64_t>(std::min<int64_t>(d.exp, 100000), -100000));
+		return strtod(txt.c_str(), NULL);
+	}
+
+	int
+	JSON::compare_number(const JSON& rh) const
+	{
+		return decimal_compare(decimal(get_numstr().c_str()), decimal(rh.get_numstr().c_str()));
+	}
+
+	int
+	JSON::compare_number(const String& lh, const String& rh)
+	{
+		check_number(lh);
+		check_number(rh);
+		return decimal_compare(decimal(lh.c_str()), decimal(rh.c_str()));
+	}
+
 	void
 	JSON::check_number(const String& num)
 	{
