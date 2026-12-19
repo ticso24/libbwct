@@ -576,14 +576,14 @@ namespace bwct
 
 				}
 
-				auto child_wait = [](pid_t child, bool dontwait, std::shared_future<String> future, bool has_future) {
+				auto child_wait = [](pid_t pid, bool nowait, std::shared_future<String> future, bool has_future) {
 					// wait for child to complete
 					int status = 0;
 					pid_t res;
 					do {
-						res = wait4(child, &status, dontwait ? WNOHANG : 0, NULL);
+						res = wait4(pid, &status, nowait ? WNOHANG : 0, NULL);
 					} while (res == -1 && (errno == EAGAIN || errno == EINTR));
-					if (has_future && res == child) {
+					if (has_future && res == pid) {
 						String child_output = future.get();
 						if (status != 0) {
 							// child returned with an error, log its output

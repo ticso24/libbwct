@@ -17,7 +17,7 @@ namespace bwct
 	}
 
 	int64_t
-	Cmpfile::lseek(int64_t offset, int whence)
+	Cmpfile::lseek(int64_t /* offset */, int /* whence */)
 	{
 		throw Error("unavailable");
 		/* NOT REACHED */
@@ -25,7 +25,7 @@ namespace bwct
 	}
 
 	int
-	Cmpfile::ioctl(unsigned long request, void *argp)
+	Cmpfile::ioctl(unsigned long /* request */, void* /* argp */)
 	{
 		throw Error("unavailable");
 		/* NOT REACHED */
@@ -145,7 +145,7 @@ namespace bwct
 	}
 
 	void
-	Zfile::cmpinit(int comp, int iscomp)
+	Zfile::cmpinit(int ncomp, int niscomp)
 	{
 		zend();
 		inbuf.reset(new char[CMPBUFSIZE]);
@@ -161,8 +161,8 @@ namespace bwct
 		zs.avail_out = CMPBUFSIZE;
 		streamend = false;
 		inputeof = false;
-		this->comp = comp;
-		this->iscomp = iscomp;
+		comp = ncomp;
+		iscomp = niscomp;
 		int err;
 		if (comp) {
 			err = deflateInit(&zs, Z_DEFAULT_COMPRESSION);
@@ -379,7 +379,7 @@ namespace bwct
 	}
 
 	void
-	BZ2file::cmpinit(int comp, int iscomp)
+	BZ2file::cmpinit(int ncomp, int niscomp)
 	{
 		zend();
 		inbuf.reset(new char[CMPBUFSIZE]);
@@ -395,8 +395,8 @@ namespace bwct
 		zs.avail_out = CMPBUFSIZE;
 		streamend = false;
 		inputeof = false;
-		this->comp = comp;
-		this->iscomp = iscomp;
+		comp = ncomp;
+		iscomp = niscomp;
 		int err;
 		if (comp) {
 			err = BZ2_bzCompressInit(&zs, 6, 0, 0);

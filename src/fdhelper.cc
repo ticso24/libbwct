@@ -375,7 +375,7 @@ namespace bwct
 	}
 
 	ssize_t
-	File::sendfile(File &infile) {
+	File::sendfile(File& /* infile */) {
 		throw Error("sendfile not implemented in class File");
 		return 0;
 	}

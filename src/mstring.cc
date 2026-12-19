@@ -1709,7 +1709,7 @@ namespace bwct
 	}
 
 	String
-	String::re_subst(const String& re)
+	String::re_subst([[maybe_unused]] const String& re)
 	{
 		String ret;
 		// the implementation below is unfinished and disabled,

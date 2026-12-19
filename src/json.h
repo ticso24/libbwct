@@ -30,11 +30,11 @@ namespace bwct
 	public:
 		class Error : public bwct::Error {
 		public:
-			Error(const String& msg)
-			    : bwct::Error(msg.c_str()) {
+			Error(const String& text)
+			    : bwct::Error(text.c_str()) {
 			}
-			Error(const char* msg)
-			    : bwct::Error(msg) {
+			Error(const char* text)
+			    : bwct::Error(text) {
 			}
 		};
 

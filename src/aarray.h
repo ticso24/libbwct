@@ -129,12 +129,12 @@ namespace bwct
 				return tmp;
 			}
 
-			friend bool operator== (const Iterator& a, const Iterator& b) {
-				return a.e == b.e;
+			friend bool operator== (const Iterator& lh, const Iterator& rh) {
+				return lh.e == rh.e;
 			}
 
-			friend bool operator!= (const Iterator& a, const Iterator& b) {
-				return a.e != b.e;
+			friend bool operator!= (const Iterator& lh, const Iterator& rh) {
+				return lh.e != rh.e;
 			}
 
 		};
@@ -489,13 +489,13 @@ namespace bwct
 
 		if (sorted) {
 			auto helper = [] (const std::pair<const K*, TP*>** a, const std::pair<const K*, TP*>** b) {
-				int ret = 0;
+				int cmp = 0;
 				if (*(**a).first < *(**b).first) {
-					ret = -1;
+					cmp = -1;
 				} else if (*(**a).first > *(**b).first) {
-					ret = +1;
+					cmp = +1;
 				}
-				return ret;
+				return cmp;
 			};
 			ret.sort(helper);
 		}
@@ -886,14 +886,14 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator hint, const value_type& value)
+	AArray<T, K, buckets>::insert(const_iterator /* hint */, const value_type& value)
 	{
 		return try_emplace(value.first, value.second).first;
 	}
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator hint, value_type&& value)
+	AArray<T, K, buckets>::insert(const_iterator /* hint */, value_type&& value)
 	{
 		return try_emplace(value.first, std::move(value.second)).first;
 	}
@@ -918,7 +918,7 @@ namespace bwct
 	template <class T, class K, size_t buckets>
 	template<class InputIt>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, InputIt first, InputIt last)
+	AArray<T, K, buckets>::insert(const_iterator /* pos */, InputIt first, InputIt last)
 	{
 		iterator ret = end();
 		for (auto i = first; i != last; ++i) {
@@ -929,7 +929,7 @@ namespace bwct
 
 	template <class T, class K, size_t buckets>
 	typename AArray<T, K, buckets>::iterator
-	AArray<T, K, buckets>::insert(const_iterator pos, std::initializer_list<value_type> ilist)
+	AArray<T, K, buckets>::insert(const_iterator /* pos */, std::initializer_list<value_type> ilist)
 	{
 		iterator ret = end();
 		for (auto& x: ilist) {

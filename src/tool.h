@@ -158,10 +158,10 @@ namespace bwct
 		void log(const String& str) const noexcept;
 		void log(const char *str) const noexcept;
 		Base() noexcept { refcount = 0; };
-		Base(const Base& rh) noexcept { refcount = 0; };
-		Base(Base&& rh) noexcept { refcount = 0; };
-		Base& operator=(const Base& rh) noexcept { return *this; };
-		Base& operator=(Base&& rh) noexcept { return *this; };
+		Base(const Base&) noexcept { refcount = 0; };
+		Base(Base&&) noexcept { refcount = 0; };
+		Base& operator=(const Base&) noexcept { return *this; };
+		Base& operator=(Base&&) noexcept { return *this; };
 		virtual ~Base() noexcept;
 		// inline: called for every a_refptr copy
 		// the compiler builtins replace FreeBSD's machine/atomic.h with the same
@@ -191,19 +191,19 @@ namespace bwct
 	class Error : public std::exception {
 	public:
 		String msg;
-		Error(const char* msg, bool log = true) {
-			(this)->msg = msg;
+		Error(const char* text, [[maybe_unused]] bool log = true) {
+			msg = text;
 #ifdef BWCT_DEBUG
 			if (log) {
-				syslog(LOG_INFO, "Error thrown: %s", msg);
+				syslog(LOG_INFO, "Error thrown: %s", text);
 			}
 #endif
 		}
-		Error(const String& msg = "", bool log = true) {
-			(this)->msg = msg;
+		Error(const String& text = "", [[maybe_unused]] bool log = true) {
+			msg = text;
 #ifdef BWCT_DEBUG
 			if (log) {
-				syslog(LOG_INFO, "Error thrown: %s", msg.c_str());
+				syslog(LOG_INFO, "Error thrown: %s", text.c_str());
 			}
 #endif
 		}

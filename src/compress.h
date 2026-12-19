@@ -29,7 +29,7 @@ namespace bwct
 		virtual void mywaitwrite() = 0;
 	public:
 		Cmpfile();
-		virtual void cmpinit(int comp, int iscomp) = 0;
+		virtual void cmpinit(int ncomp, int niscomp) = 0;
 		virtual ssize_t readv(SArray<struct iovec>& data);
 		virtual ssize_t writev(SArray<struct iovec>& data);
 		virtual int64_t lseek(int64_t offset, int whence = SEEK_SET);
@@ -54,7 +54,7 @@ namespace bwct
 		virtual void mywaitwrite();
 	public:
 		// public as in Cmpfile
-		virtual void cmpinit(int comp, int iscomp);
+		virtual void cmpinit(int ncomp, int niscomp);
 		Zfile();
 		~Zfile();
 		virtual void close();
@@ -79,7 +79,7 @@ namespace bwct
 		virtual void mywaitwrite();
 	public:
 		// public as in Cmpfile
-		virtual void cmpinit(int comp, int iscomp);
+		virtual void cmpinit(int ncomp, int niscomp);
 		BZ2file();
 		~BZ2file();
 		virtual void close();

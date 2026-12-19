@@ -62,14 +62,14 @@ namespace bwct
 #endif
 	}
 
-	CSSL::Network::Network(Context *sc) {
-		(this)->sc = sc;
+	CSSL::Network::Network(Context *nsc) {
+		sc = nsc;
 		ssl = NULL;
 		x509 = NULL;
 	}
 
-	CSSL::Network::Network(int nfd, Context *sc) : bwct::Network::Net(nfd) {
-		(this)->sc = sc;
+	CSSL::Network::Network(int nfd, Context *nsc) : bwct::Network::Net(nfd) {
+		sc = nsc;
 		ssl = NULL;
 		x509 = NULL;
 		if (sc != NULL) {
@@ -667,7 +667,7 @@ namespace bwct
 	}
 
 	int
-	CSSL::Context::alpn_select_proto_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen)
+	CSSL::Context::alpn_select_proto_cb(SSL* /* ssl */, const unsigned char **out, unsigned char *outlen, const unsigned char *in, unsigned int inlen)
 	{
 		// This callback runs concurrently for all connections of this context:
 		// don't store anything in the (shared) context, and let *out point into
@@ -737,7 +737,7 @@ namespace bwct
 	}
 
 	int
-	CSSL::Context::SSLserverNameCallback(SSL *ssl, int *ad)
+	CSSL::Context::SSLserverNameCallback(SSL *ssl, int* /* ad */)
 	{
 		if (ssl == NULL) {
 			return SSL_TLSEXT_ERR_NOACK;
@@ -878,11 +878,11 @@ namespace bwct
 		// it is usually shared and must not be deleted here
 	}
 
-	CSSL::PKCS7::PKCS7(Context *sc) {
+	CSSL::PKCS7::PKCS7(Context *nsc) {
 		ssl = NULL;
 		certs = NULL;
-		cassert (sc != NULL);
-		(this)->sc = sc;
+		cassert (nsc != NULL);
+		sc = nsc;
 		try {
 			ERR_clear_error();
 			ssl = SSL_new(sc->sslContext);

@@ -215,7 +215,6 @@ namespace bwct
 					} else if (errno == EINPROGRESS) {
 						// we have to wait for connection
 						struct pollfd pfd;
-						int res;
 
 						bzero(&pfd, sizeof(pfd));
 						pfd.fd = fd;
@@ -229,11 +228,11 @@ namespace bwct
 							// test if we have a connection or an error
 							int errval;
 							socklen_t size = sizeof(errval);
-							int res = getsockopt(fd, SOL_SOCKET, SO_ERROR, &errval, &size);
-							if (res == 0 && errval == 0) {
+							int sres = getsockopt(fd, SOL_SOCKET, SO_ERROR, &errval, &size);
+							if (sres == 0 && errval == 0) {
 								connected = true;
 							} else {
-								lasterr = (res == 0) ? errval : errno;
+								lasterr = (sres == 0) ? errval : errno;
 								close();
 							}
 						} else {

@@ -290,8 +290,8 @@ namespace bwct
 			const char* pos;
 		public:
 			u_iterator() noexcept : first(NULL), last(NULL), pos(NULL) {}
-			u_iterator(const char* nfirst, const char* nlast, const char* npos) noexcept
-			    : first(nfirst), last(nlast), pos(npos) {}
+			u_iterator(const char* nfirst, const char* nlast, const char* ncur) noexcept
+			    : first(nfirst), last(nlast), pos(ncur) {}
 			uint32_t operator*() const noexcept {
 				uint32_t c;
 				utf8_seq(pos, last, &c);
