@@ -25,9 +25,9 @@ namespace bwct
 		    std::is_trivially_default_constructible<T>::value,
 		    "type must be trivially copyable and trivially default constructible");
 	private:
-		int num_elem;
+		size_t num_elem;
 		T *elements;
-		void setsize(const int i);
+		void setsize(const size_t i);
 		// scalars with (), so emplace_back(int) still works for SArray<char>,
 		// aggregates like struct iovec with {}
 		template <typename... Args>
@@ -48,6 +48,10 @@ namespace bwct
 			using reference         = typename std::conditional_t<IsConst, const value_type&, value_type&>;
 			using pointer           = typename std::conditional_t<IsConst, const value_type*, value_type*>;
 			using difference_type   = std::ptrdiff_t;
+#if __cplusplus >= 202002L
+			// the elements are contiguous: std::span, std::ranges::contiguous_range
+			using iterator_concept  = std::contiguous_iterator_tag;
+#endif
 
 			friend class SArray<T>;
 
@@ -164,10 +168,9 @@ namespace bwct
 		using iterator = Iterator<false>;
 		using const_iterator = Iterator<true>;
 		// the types the standard library expects from a container
-		// (std::back_inserter, std::priority_queue, ...); size_type is
-		// int like size() and the index operators
+		// (std::back_inserter, std::priority_queue, ...)
 		using value_type      = T;
-		using size_type       = int;
+		using size_type       = size_t;
 		using difference_type = std::ptrdiff_t;
 		using reference       = T&;
 		using const_reference = const T&;
@@ -211,7 +214,9 @@ namespace bwct
 			return std::make_reverse_iterator(cbegin());
 		}
 
-		int max;
+		// index of the last element, -1 for an empty array: signed for the
+		// existing code (max < 0, i <= max), new code should use size()/empty()
+		ptrdiff_t max;
 		SArray() noexcept;
 		SArray(const SArray &src);
 		SArray(SArray &&src) noexcept;
@@ -219,14 +224,14 @@ namespace bwct
 		template <class InputIt, class = typename std::iterator_traits<InputIt>::iterator_category>
 		SArray(InputIt first, InputIt last);
 		~SArray() noexcept;
-		void erase(const int i) noexcept;
+		void erase(const size_type i) noexcept;
 		iterator erase(iterator pos);
 		iterator erase(const_iterator pos);
 		iterator erase(iterator first, iterator last);
 		iterator erase(const_iterator first, const_iterator last);
-		void insert(const int i);
+		void insert(const size_type i);
 		iterator insert(const_iterator pos, const T& value);
-		iterator insert(const_iterator pos, int count, const T& value);
+		iterator insert(const_iterator pos, size_type count, const T& value);
 		template<class InputIt>
 		iterator insert(const_iterator pos, InputIt first, InputIt last);
 		iterator insert(const_iterator pos, std::initializer_list<T> ilist);
@@ -235,13 +240,16 @@ namespace bwct
 		const SArray<T>& operator=(std::initializer_list<T> ilist);
 		SArray<T>& operator<<(T rh);
 		SArray<T>& operator<<(const SArray<T>& rh);
-		T& at(const int i);
-		const T& at(const int i) const;
-		T& operator[](const int i);
-		const T& operator[](const int i) const;
-		[[deprecated("returns size() - 1, use size()")]] int getsize() noexcept;
+		// at() and the const operator[] throw for an index >= size(),
+		// the non-const operator[] grows the array up to the index
+		T& at(const size_type i);
+		const T& at(const size_type i) const;
+		T& operator[](const size_type i);
+		const T& operator[](const size_type i) const;
+		[[deprecated("returns size() - 1, use size()")]] ptrdiff_t getsize() noexcept;
 		[[deprecated("use back()")]] T& getlast();
-		[[nodiscard]] int indexof(T value) noexcept;
+		// -1 if not found
+		[[nodiscard]] ptrdiff_t indexof(T value) noexcept;
 		void clear() noexcept;
 		void pop_back() noexcept;
 		void pop_front() noexcept;
@@ -252,8 +260,8 @@ namespace bwct
 		iterator emplace(const_iterator pos, Args&&... args);
 		void push_front(T i);
 
-		int size() const {
-			return max + 1;
+		size_type size() const noexcept {
+			return (size_type)(max + 1);
 		}
 		[[nodiscard]] bool empty() const noexcept {
 			return max < 0;
@@ -271,15 +279,16 @@ namespace bwct
 			return elements;
 		}
 		// room for n elements without reallocation, size() is not changed
-		void reserve(int n);
-		int capacity() const noexcept {
+		void reserve(size_type n);
+		size_type capacity() const noexcept {
 			return num_elem;
 		}
+		// max stays a valid ptrdiff_t and the byte size can't overflow
 		size_type max_size() const noexcept {
-			return INT_MAX;
+			return PTRDIFF_MAX / sizeof(T);
 		}
 		// new elements are 0 (T()) or value
-		void resize(int n, T value = T());
+		void resize(size_type n, T value = T());
 		// exchanges the content, no element is copied
 		void swap(SArray& other) noexcept;
 		friend void swap(SArray& a, SArray& b) noexcept {
@@ -431,16 +440,15 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::erase(const int i) noexcept {
+	SArray<T>::erase(const size_type i) noexcept {
 
-		abort_assert(i <= max);
-		abort_assert(i >= 0);
+		abort_assert(i < size());
 		// abort_assert is gone in release builds
-		if (i < 0 || i > max) {
+		if (i >= size()) {
 			return;
 		}
-		if (i != max)
-			memmove(&elements[i], &elements[i + 1], sizeof(T) * (max - i));
+		if (i + 1 != size())
+			memmove(&elements[i], &elements[i + 1], sizeof(T) * (size() - 1 - i));
 		max--;
 	}
 
@@ -448,7 +456,7 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::erase(iterator pos)
 	{
-		int i = pos.pos - elements;
+		size_type i = pos.pos - elements;
 		erase(i);
 		return iterator(&elements[i]);
 	}
@@ -457,7 +465,7 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::erase(const_iterator pos)
 	{
-		int i = pos.pos - elements;
+		size_type i = pos.pos - elements;
 		erase(i);
 		return iterator(&elements[i]);
 	}
@@ -466,9 +474,9 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::erase(iterator first, iterator last)
 	{
-		int i = first.pos - elements;
-		int j = last.pos - elements;
-		const int num = j - i;
+		ptrdiff_t i = first.pos - elements;
+		ptrdiff_t j = last.pos - elements;
+		const ptrdiff_t num = j - i;
 		if (j <= max)
 			memmove(&elements[i], &elements[i + num], sizeof(T) * (max - j + 1));
 		max -= num;
@@ -479,9 +487,9 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::erase(const_iterator first, const_iterator last)
 	{
-		int i = first.pos - elements;
-		int j = last.pos - elements;
-		const int num = j - i;
+		ptrdiff_t i = first.pos - elements;
+		ptrdiff_t j = last.pos - elements;
+		const ptrdiff_t num = j - i;
 		if (j <= max)
 			memmove(&elements[i], &elements[i + num], sizeof(T) * (max - j + 1));
 		max -= num;
@@ -490,12 +498,15 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::setsize(const int i) {
+	SArray<T>::setsize(const size_t i) {
 		if (i >= num_elem) {
-			int new_num = num_elem;
+			if (i >= max_size()) {
+				throw std::bad_alloc();
+			}
+			size_t new_num = num_elem;
 			if (i >= 1024) {
 				// grow geometrically, linear growth is O(n^2) for many push_back()
-				new_num = i + i / 2;
+				new_num = std::min(i + i / 2, max_size());
 			} else {
 				new_num = (new_num > 0) ? new_num : 8;
 				while (i >= new_num) {
@@ -515,7 +526,7 @@ namespace bwct
 	template <class T>
 	void
 	SArray<T>::push_front(T i) {
-		setsize(max + 1);
+		setsize(size());
 		if (max >= 0) {
 			memmove(&elements[1], &elements[0], sizeof(T) * (max + 1));
 		}
@@ -526,7 +537,7 @@ namespace bwct
 	template <class T>
 	void
 	SArray<T>::push_back(T i) {
-		setsize(max + 1);
+		setsize(size());
 		elements[++max] = i;
 	}
 
@@ -536,7 +547,7 @@ namespace bwct
 	SArray<T>::emplace_back(Args&&... args) {
 		// construct first, args may refer to one of our elements
 		T value = make(std::forward<Args>(args)...);
-		setsize(max + 1);
+		setsize(size());
 		elements[++max] = value;
 		return elements[max];
 	}
@@ -550,13 +561,12 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::insert(const int i) {
-		cassert(i >= 0);
-		if (i - 1 > max)
+	SArray<T>::insert(const size_type i) {
+		if (i > size())
 			return;
-		setsize(max + 1);
-		if (i <= max) {
-			memmove(&elements[i + 1], &elements[i], sizeof(T) * (max - i + 1));
+		setsize(size());
+		if (i < size()) {
+			memmove(&elements[i + 1], &elements[i], sizeof(T) * (size() - i));
 			max++;
 			elements[i] = T();
 		}
@@ -566,8 +576,8 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::insert(const_iterator pos, const T& value)
 	{
-		int i = pos.pos - elements;
-		setsize(max + 1);
+		ptrdiff_t i = pos.pos - elements;
+		setsize(size());
 		if (i <= max) {
 			memmove(&elements[i + 1], &elements[i], sizeof(T) * (max - i + 1));
 			max++;
@@ -581,21 +591,25 @@ namespace bwct
 
 	template <class T>
 	typename SArray<T>::iterator
-	SArray<T>::insert(const_iterator pos, int count, const T& value)
+	SArray<T>::insert(const_iterator pos, size_type count, const T& value)
 	{
-		int i = pos.pos - elements;
-		if (count <= 0) {
+		ptrdiff_t i = pos.pos - elements;
+		if (count == 0) {
 			return iterator(&elements[i]);
 		}
-		setsize(std::max(max, i - 1) + count);
+		if (count > max_size() - size()) {
+			throw Error(S + "SArray::insert: invalid count " + (ptrdiff_t)count);
+		}
+		const ptrdiff_t n = (ptrdiff_t)count;
+		setsize((size_t)(std::max(max, i - 1) + n));
 		if (i <= max) {
-			memmove(&elements[i + count], &elements[i], sizeof(T) * (max - i + 1));
-			max += count;
+			memmove(&elements[i + n], &elements[i], sizeof(T) * (max - i + 1));
+			max += n;
 		} else {
 			// insert at end()
-			max = i + count - 1;
+			max = i + n - 1;
 		}
-		for (int x = 0; x < count; ++x) {
+		for (ptrdiff_t x = 0; x < n; ++x) {
 			elements[i + x] = value;
 		}
 		return iterator(&elements[i]);
@@ -606,7 +620,7 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::insert(const_iterator pos, InputIt first, InputIt last)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		for (auto x = first; x != last; ++x) {
 			pos = insert(pos, *x);
 			++pos;
@@ -618,7 +632,7 @@ namespace bwct
 	typename SArray<T>::iterator
 	SArray<T>::insert(const_iterator pos, std::initializer_list<T> ilist)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		for (auto x = ilist.begin(); x != ilist.end(); ++x) {
 			pos = insert(pos, T(*x));
 			++pos;
@@ -628,46 +642,48 @@ namespace bwct
 
 	template <class T>
 	const T&
-	SArray<T>::at(int i) const {
+	SArray<T>::at(size_type i) const {
 		// cassert is gone in release builds, check for real
-		if (i < 0 || i > max) {
-			throw Error(S + "SArray::at: index " + i + " out of range");
+		if (i >= size()) {
+			// signed, a negative int index shows as such
+			throw Error(S + "SArray::at: index " + (ptrdiff_t)i + " out of range");
 		}
 		return elements[i];
 	};
 
 	template <class T>
 	T&
-	SArray<T>::at(int i) {
+	SArray<T>::at(size_type i) {
 		// at() never grows the array, use operator[] for that
-		if (i < 0 || i > max) {
-			throw Error(S + "SArray::at: index " + i + " out of range");
+		if (i >= size()) {
+			throw Error(S + "SArray::at: index " + (ptrdiff_t)i + " out of range");
 		}
 		return elements[i];
 	};
 
 	template <class T>
 	const T&
-	SArray<T>::operator[](int i) const {
+	SArray<T>::operator[](size_type i) const {
 		// cassert is gone in release builds, check for real
-		if (i < 0 || i > max) {
-			throw Error(S + "SArray::operator[]: index " + i + " out of range");
+		if (i >= size()) {
+			throw Error(S + "SArray::operator[]: index " + (ptrdiff_t)i + " out of range");
 		}
 		return elements[i];
 	};
 
 	template <class T>
 	T&
-	SArray<T>::operator[](int i) {
-		if (i < 0) {
-			throw Error(S + "SArray::operator[]: negative index " + i);
+	SArray<T>::operator[](size_type i) {
+		// also a negative int index, converted to size_t
+		if (i >= max_size()) {
+			throw Error(S + "SArray::operator[]: index " + (ptrdiff_t)i + " out of range");
 		}
-		if (i > max) {
+		if (i >= size()) {
 			setsize(i);
 			// clear()/pop_back()/erase() keep the old values in the buffer,
 			// the new elements must be 0 as for a fresh array
-			bzero((char*)&elements[max + 1], sizeof(T) * (i - max));
-			max = i;
+			bzero((char*)&elements[size()], sizeof(T) * (i + 1 - size()));
+			max = (ptrdiff_t)i;
 		}
 		return elements[i];
 	};
@@ -675,7 +691,7 @@ namespace bwct
 	template <class T>
 	SArray<T>&
 	SArray<T>::operator<<(T rh) {
-		(*this)[max + 1] = rh;
+		(*this)[size()] = rh;
 		return *this;
 	}
 
@@ -683,9 +699,12 @@ namespace bwct
 	SArray<T>&
 	SArray<T>::operator<<(const SArray<T>& rh) {
 		// rh may be *this, so take the count before we start appending
-		const int num = rh.max + 1;
-		setsize(max + num);
-		for (int i = 0; i < num; i++) {
+		const size_type num = rh.size();
+		if (num == 0) {
+			return *this;
+		}
+		setsize(size() + num - 1);
+		for (size_type i = 0; i < num; i++) {
 			elements[max + 1] = rh.elements[i];
 			max++;
 		}
@@ -693,7 +712,7 @@ namespace bwct
 	}
 
 	template <class T>
-	int
+	ptrdiff_t
 	SArray<T>::getsize() noexcept {
 		return max;
 	}
@@ -748,7 +767,10 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::reserve(int n) {
+	SArray<T>::reserve(size_type n) {
+		if (n > max_size()) {
+			throw std::bad_alloc();
+		}
 		if (n > num_elem) {
 			// exactly n, setsize() would round up
 			T *tmp = (T *)realloc(elements, n * sizeof(T));
@@ -762,18 +784,19 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::resize(int n, T value) {
-		if (n < 0) {
-			throw Error(S + "SArray::resize: negative size " + n);
+	SArray<T>::resize(size_type n, T value) {
+		// also a negative int size, converted to size_t
+		if (n > max_size()) {
+			throw Error(S + "SArray::resize: invalid size " + (ptrdiff_t)n);
 		}
-		if (n > max + 1) {
+		if (n > size()) {
 			setsize(n - 1);
 			// clear()/pop_back() keep old values in the buffer
-			for (int i = max + 1; i < n; i++) {
+			for (size_type i = size(); i < n; i++) {
 				elements[i] = value;
 			}
 		}
-		max = n - 1;
+		max = (ptrdiff_t)n - 1;
 	}
 
 	template <class T>
@@ -791,7 +814,7 @@ namespace bwct
 			return false;
 		}
 		// element by element, memcmp would differ for -0.0 and NaN
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			if (!(elements[i] == rhs.elements[i])) {
 				return false;
 			}
@@ -800,9 +823,9 @@ namespace bwct
 	}
 
 	template <class T>
-	int
+	ptrdiff_t
 	SArray<T>::indexof(T value) noexcept {
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			if (elements[i] == value)
 				return i;
 		}
