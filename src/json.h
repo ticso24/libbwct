@@ -12,6 +12,7 @@
 #include "aarray.h"
 #include "array.h"
 #include <memory>
+#include <vector>
 
 #ifndef VARIANT_DISABLE
 #if __cplusplus >= 201703L
@@ -97,6 +98,22 @@ namespace bwct
 		bool parse(const String& json, int64_t maxdepth = 100);
 		String generate(bool newline = false) const;
 		void create_table(AArray<JSON>& val, String path) const;
+		// JSON Pointer (RFC 6901): "/devices/0/address", "" is this value;
+		// NULL if there is no such value, Error if the pointer is invalid
+		[[nodiscard]] const JSON* pointer(const String& ptr) const;
+		[[nodiscard]] JSON* pointer(const String& ptr);
+		// the same, but missing values are created as null, so that they can
+		// be assigned: a null value on the way becomes an array for an index
+		// or "-" (appends), else an object; Error below other values
+		JSON& pointer_create(const String& ptr);
+		// a key as pointer token: ~ becomes ~0 and / becomes ~1
+		[[nodiscard]] static String pointer_escape(const String& token);
+		// JSONPath (RFC 9535) without filter expressions: $, .name, ['name'],
+		// [index], [start:end:step], *, .. and lists like [0,'a',2:4];
+		// the values found, and in paths their normalized paths ($['a'][0]);
+		// object members in sorted order; Error if the path is invalid
+		[[nodiscard]] std::vector<const JSON*> query(const String& path, std::vector<String>* paths = nullptr) const;
+		[[nodiscard]] std::vector<JSON*> query(const String& path, std::vector<String>* paths = nullptr);
 
 		const JSON& operator=(const JSON& rh);
 		const JSON& operator=(JSON&& rh) noexcept;

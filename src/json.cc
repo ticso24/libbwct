@@ -1414,4 +1414,688 @@ namespace bwct
 		return ret;
 	}
 
+
+	// JSON Pointer (RFC 6901) and JSONPath (RFC 9535) without filters
+
+	namespace {
+		// NULL slots of an array are null values, const access can't create them
+		const JSON&
+		null_json()
+		{
+			static const JSON null;
+			return null;
+		}
+
+		const JSON*
+		elem(const JSON* node, int64_t i)
+		{
+			const Array<JSON>& a = node->get_array();
+			if (i < 0 || i > a.max) {
+				return nullptr;
+			}
+			return a.exists(i) ? &a[i] : &null_json();
+		}
+
+		JSON*
+		elem(JSON* node, int64_t i)
+		{
+			Array<JSON>& a = node->get_array();
+			if (i < 0 || i > a.max) {
+				return nullptr;
+			}
+			// creates the null value of a NULL slot
+			return &a[i];
+		}
+
+		const JSON*
+		member(const JSON* node, const String& key)
+		{
+			const AArray<JSON>& o = node->get_object();
+			return o.contains(key) ? &o[key] : nullptr;
+		}
+
+		JSON*
+		member(JSON* node, const String& key)
+		{
+			AArray<JSON>& o = node->get_object();
+			return o.contains(key) ? &o[key] : nullptr;
+		}
+
+		// RFC 6901 array index: "0" or digits without leading zero, -1 if not
+		int64_t
+		pointer_index(const String& token)
+		{
+			if (token.empty() || token.length() > 10 || (token[0] == '0' && token.length() > 1)) {
+				return -1;
+			}
+			int64_t ret = 0;
+			for (char c : token) {
+				if (c < '0' || c > '9') {
+					return -1;
+				}
+				ret = ret * 10 + (c - '0');
+			}
+			return (ret <= INT_MAX) ? ret : -1;
+		}
+
+		std::vector<String>
+		pointer_tokens(const String& ptr)
+		{
+			std::vector<String> ret;
+			if (ptr.empty()) {
+				return ret;
+			}
+			if (ptr[0] != '/') {
+				throw JSON::Error(S + "JSON pointer \"" + ptr + "\" must be empty or start with /");
+			}
+			String token;
+			for (size_t i = 1; i <= ptr.length(); i++) {
+				if (i == ptr.length() || ptr[i] == '/') {
+					ret.push_back(token);
+					token.clear();
+				} else if (ptr[i] == '~') {
+					if (i + 1 < ptr.length() && (ptr[i + 1] == '0' || ptr[i + 1] == '1')) {
+						token.push_back(ptr[i + 1] == '0' ? '~' : '/');
+						i++;
+					} else {
+						throw JSON::Error(S + "JSON pointer \"" + ptr + "\": ~ must be followed by 0 or 1");
+					}
+				} else {
+					token.push_back(ptr[i]);
+				}
+			}
+			return ret;
+		}
+
+		template <class J>
+		J*
+		pointer_find(J* node, const String& ptr)
+		{
+			for (const auto& token : pointer_tokens(ptr)) {
+				if (node->is_object()) {
+					node = member(node, token);
+				} else if (node->is_array()) {
+					int64_t i = pointer_index(token);
+					node = (i >= 0) ? elem(node, i) : nullptr;
+				} else {
+					node = nullptr;
+				}
+				if (node == nullptr) {
+					break;
+				}
+			}
+			return node;
+		}
+
+		// JSONPath
+
+		struct PathSelector {
+			enum class Kind { name, wildcard, index, slice };
+			explicit PathSelector(Kind nkind = Kind::name) : kind(nkind) {
+			}
+			Kind kind;
+			String name;
+			int64_t index = 0;
+			bool has_start = false;
+			bool has_end = false;
+			bool has_step = false;
+			int64_t start = 0;
+			int64_t end = 0;
+			int64_t step = 1;
+		};
+
+		struct PathSegment {
+			bool descendant = false;
+			std::vector<PathSelector> selectors;
+		};
+
+		class PathParser {
+		public:
+			PathParser(const String& npath) : path(npath) {
+			}
+			std::vector<PathSegment> parse();
+		private:
+			const String& path;
+			size_t pos = 0;
+
+			[[noreturn]] void fail(const char* msg) const {
+				throw JSON::Error(S + "JSONPath \"" + path + "\": " + msg + " at position " + (int64_t)pos);
+			}
+			int peek(size_t off = 0) const {
+				return (pos + off < path.length()) ? (uint8_t)path[pos + off] : -1;
+			}
+			static bool is_blank(int c) {
+				return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+			}
+			void skip_blank() {
+				while (is_blank(peek())) {
+					pos++;
+				}
+			}
+			static bool name_first(int c) {
+				return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c >= 0x80;
+			}
+			String shorthand_name();
+			String string_literal();
+			uint32_t hex4();
+			bool int_literal(int64_t& val);
+			PathSelector selector();
+			void bracketed(PathSegment& seg);
+		};
+
+		String
+		PathParser::shorthand_name()
+		{
+			if (!name_first(peek())) {
+				fail("member name expected");
+			}
+			size_t first = pos;
+			while (name_first(peek()) || (peek() >= '0' && peek() <= '9')) {
+				pos++;
+			}
+			return path.substr(first, pos - first);
+		}
+
+		uint32_t
+		PathParser::hex4()
+		{
+			uint32_t ret = 0;
+			for (int i = 0; i < 4; i++) {
+				int c = peek();
+				ret <<= 4;
+				if (c >= '0' && c <= '9') {
+					ret |= c - '0';
+				} else if (c >= 'a' && c <= 'f') {
+					ret |= c - 'a' + 10;
+				} else if (c >= 'A' && c <= 'F') {
+					ret |= c - 'A' + 10;
+				} else {
+					fail("4 hex digits expected after \\u");
+				}
+				pos++;
+			}
+			return ret;
+		}
+
+		String
+		PathParser::string_literal()
+		{
+			int quote = peek();
+			pos++;
+			String ret;
+			for (;;) {
+				int c = peek();
+				if (c < 0) {
+					fail("unterminated string");
+				}
+				if (c == quote) {
+					pos++;
+					return ret;
+				}
+				if (c < 0x20) {
+					fail("control character in string");
+				}
+				if (c != '\\') {
+					ret.push_back((char)c);
+					pos++;
+					continue;
+				}
+				pos++;
+				c = peek();
+				pos++;
+				switch (c) {
+				case 'b': ret.push_back('\b'); break;
+				case 'f': ret.push_back('\f'); break;
+				case 'n': ret.push_back('\n'); break;
+				case 'r': ret.push_back('\r'); break;
+				case 't': ret.push_back('\t'); break;
+				case '/': ret.push_back('/'); break;
+				case '\\': ret.push_back('\\'); break;
+				case 'u': {
+						uint32_t cp = hex4();
+						if (cp >= 0xdc00 && cp <= 0xdfff) {
+							fail("unpaired low surrogate");
+						}
+						if (cp >= 0xd800 && cp <= 0xdbff) {
+							if (peek() != '\\' || peek(1) != 'u') {
+								fail("high surrogate without low surrogate");
+							}
+							pos += 2;
+							uint32_t lo = hex4();
+							if (lo < 0xdc00 || lo > 0xdfff) {
+								fail("high surrogate without low surrogate");
+							}
+							cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+						}
+						// UTF-8
+						if (cp < 0x80) {
+							ret.push_back((char)cp);
+						} else if (cp < 0x800) {
+							ret.push_back((char)(0xc0 | (cp >> 6)));
+							ret.push_back((char)(0x80 | (cp & 0x3f)));
+						} else if (cp < 0x10000) {
+							ret.push_back((char)(0xe0 | (cp >> 12)));
+							ret.push_back((char)(0x80 | ((cp >> 6) & 0x3f)));
+							ret.push_back((char)(0x80 | (cp & 0x3f)));
+						} else {
+							ret.push_back((char)(0xf0 | (cp >> 18)));
+							ret.push_back((char)(0x80 | ((cp >> 12) & 0x3f)));
+							ret.push_back((char)(0x80 | ((cp >> 6) & 0x3f)));
+							ret.push_back((char)(0x80 | (cp & 0x3f)));
+						}
+					}
+					break;
+				default:
+					if (c == quote) {
+						ret.push_back((char)c);
+					} else {
+						pos--;
+						fail("invalid escape sequence");
+					}
+				}
+			}
+		}
+
+		// -?(0|[1-9][0-9]*) within +-(2^53-1), "-0" is not allowed
+		bool
+		PathParser::int_literal(int64_t& val)
+		{
+			size_t first = pos;
+			bool neg = false;
+			if (peek() == '-') {
+				neg = true;
+				pos++;
+			}
+			if (peek() == '0') {
+				pos++;
+				if (neg) {
+					fail("-0 is not allowed");
+				}
+				if (peek() >= '0' && peek() <= '9') {
+					fail("leading zero");
+				}
+				val = 0;
+				return true;
+			}
+			if (!(peek() >= '1' && peek() <= '9')) {
+				pos = first;
+				return false;
+			}
+			const int64_t limit = ((int64_t)1 << 53) - 1;
+			int64_t v = 0;
+			while (peek() >= '0' && peek() <= '9') {
+				v = v * 10 + (peek() - '0');
+				if (v > limit) {
+					fail("integer out of range");
+				}
+				pos++;
+			}
+			val = neg ? -v : v;
+			return true;
+		}
+
+		PathSelector
+		PathParser::selector()
+		{
+			PathSelector sel;
+			int c = peek();
+			if (c == '\'' || c == '"') {
+				sel.kind = PathSelector::Kind::name;
+				sel.name = string_literal();
+				return sel;
+			}
+			if (c == '*') {
+				pos++;
+				sel.kind = PathSelector::Kind::wildcard;
+				return sel;
+			}
+			if (c == '?') {
+				fail("filter expressions are not supported");
+			}
+			// index or slice [start S] ":" S [end S] [":" [S step]]
+			int64_t val;
+			bool have = int_literal(val);
+			skip_blank();
+			if (peek() != ':') {
+				if (!have) {
+					fail("selector expected");
+				}
+				sel.kind = PathSelector::Kind::index;
+				sel.index = val;
+				return sel;
+			}
+			sel.kind = PathSelector::Kind::slice;
+			if (have) {
+				sel.has_start = true;
+				sel.start = val;
+			}
+			pos++;
+			skip_blank();
+			if (int_literal(val)) {
+				sel.has_end = true;
+				sel.end = val;
+				skip_blank();
+			}
+			if (peek() == ':') {
+				pos++;
+				skip_blank();
+				if (int_literal(val)) {
+					sel.has_step = true;
+					sel.step = val;
+				}
+			}
+			return sel;
+		}
+
+		void
+		PathParser::bracketed(PathSegment& seg)
+		{
+			// at '['
+			pos++;
+			for (;;) {
+				skip_blank();
+				seg.selectors.push_back(selector());
+				skip_blank();
+				if (peek() == ',') {
+					pos++;
+					continue;
+				}
+				if (peek() != ']') {
+					fail("',' or ']' expected");
+				}
+				pos++;
+				return;
+			}
+		}
+
+		std::vector<PathSegment>
+		PathParser::parse()
+		{
+			std::vector<PathSegment> ret;
+			if (peek() != '$') {
+				fail("must start with $");
+			}
+			pos++;
+			for (;;) {
+				size_t before = pos;
+				skip_blank();
+				if (peek() < 0) {
+					if (pos != before) {
+						fail("blank at the end");
+					}
+					return ret;
+				}
+				PathSegment seg;
+				if (peek() == '.' && peek(1) == '.') {
+					pos += 2;
+					seg.descendant = true;
+					if (peek() == '[') {
+						bracketed(seg);
+					} else if (peek() == '*') {
+						pos++;
+						seg.selectors.push_back(PathSelector{PathSelector::Kind::wildcard});
+					} else {
+						PathSelector sel{PathSelector::Kind::name};
+						sel.name = shorthand_name();
+						seg.selectors.push_back(sel);
+					}
+				} else if (peek() == '.') {
+					pos++;
+					if (peek() == '*') {
+						pos++;
+						seg.selectors.push_back(PathSelector{PathSelector::Kind::wildcard});
+					} else {
+						PathSelector sel{PathSelector::Kind::name};
+						sel.name = shorthand_name();
+						seg.selectors.push_back(sel);
+					}
+				} else if (peek() == '[') {
+					bracketed(seg);
+				} else {
+					fail("'.', '..' or '[' expected");
+				}
+				ret.push_back(std::move(seg));
+			}
+		}
+
+		// normalized path element (RFC 9535 2.7)
+		String
+		path_name(const String& name)
+		{
+			String ret = "['";
+			for (char ch : name) {
+				uint8_t c = ch;
+				switch (c) {
+				case '\b': ret += "\\b"; break;
+				case '\f': ret += "\\f"; break;
+				case '\n': ret += "\\n"; break;
+				case '\r': ret += "\\r"; break;
+				case '\t': ret += "\\t"; break;
+				case '\'': ret += "\\'"; break;
+				case '\\': ret += "\\\\"; break;
+				default:
+					if (c < 0x20) {
+						char buf[8];
+						snprintf(buf, sizeof(buf), "\\u%04x", c);
+						ret += buf;
+					} else {
+						ret.push_back(ch);
+					}
+				}
+			}
+			ret += "']";
+			return ret;
+		}
+
+		template <class J>
+		struct PathNode {
+			J* node;
+			String path;
+		};
+
+		template <class J>
+		void
+		apply_selector(const PathSelector& sel, const PathNode<J>& in, bool with_path, std::vector<PathNode<J>>& out)
+		{
+			J* node = in.node;
+			auto add_member = [&](const String& key) {
+				J* m = member(node, key);
+				if (m != nullptr) {
+					out.push_back(PathNode<J>{m, with_path ? in.path + path_name(key) : String()});
+				}
+			};
+			auto add_elem = [&](int64_t i) {
+				J* e = elem(node, i);
+				if (e != nullptr) {
+					out.push_back(PathNode<J>{e, with_path ? in.path + "[" + i + "]" : String()});
+				}
+			};
+			switch (sel.kind) {
+			case PathSelector::Kind::name:
+				if (node->is_object()) {
+					add_member(sel.name);
+				}
+				break;
+			case PathSelector::Kind::wildcard:
+				if (node->is_object()) {
+					// member order is not defined, sorted for stable results
+					for (const auto& key : node->get_object().getkeys(true)) {
+						add_member(key);
+					}
+				} else if (node->is_array()) {
+					int64_t len = node->get_max() + 1;
+					for (int64_t i = 0; i < len; i++) {
+						add_elem(i);
+					}
+				}
+				break;
+			case PathSelector::Kind::index:
+				if (node->is_array()) {
+					int64_t len = node->get_max() + 1;
+					int64_t i = (sel.index < 0) ? len + sel.index : sel.index;
+					if (i >= 0 && i < len) {
+						add_elem(i);
+					}
+				}
+				break;
+			case PathSelector::Kind::slice:
+				if (node->is_array()) {
+					// RFC 9535 2.3.4.2.2
+					int64_t len = node->get_max() + 1;
+					int64_t step = sel.has_step ? sel.step : 1;
+					if (step == 0) {
+						break;
+					}
+					int64_t start = sel.has_start ? sel.start : (step > 0 ? 0 : len - 1);
+					int64_t end = sel.has_end ? sel.end : (step > 0 ? len : -len - 1);
+					auto normalize = [len](int64_t i) { return (i >= 0) ? i : len + i; };
+					start = normalize(start);
+					end = normalize(end);
+					if (step > 0) {
+						int64_t lower = std::min(std::max<int64_t>(start, 0), len);
+						int64_t upper = std::min(std::max<int64_t>(end, 0), len);
+						for (int64_t i = lower; i < upper; i += step) {
+							add_elem(i);
+						}
+					} else {
+						int64_t upper = std::min(std::max<int64_t>(start, -1), len - 1);
+						int64_t lower = std::min(std::max<int64_t>(end, -1), len - 1);
+						for (int64_t i = upper; lower < i; i += step) {
+							add_elem(i);
+						}
+					}
+				}
+				break;
+			}
+		}
+
+		// the node and all its descendants, the node first, then the
+		// children in order, each followed by its descendants
+		template <class J>
+		void
+		descendants(const PathNode<J>& in, bool with_path, std::vector<PathNode<J>>& out)
+		{
+			out.push_back(in);
+			std::vector<PathNode<J>> children;
+			apply_selector(PathSelector{PathSelector::Kind::wildcard}, in, with_path, children);
+			for (const auto& child : children) {
+				descendants(child, with_path, out);
+			}
+		}
+
+		template <class J>
+		std::vector<J*>
+		path_query(J* root, const String& path, std::vector<String>* paths)
+		{
+			std::vector<PathSegment> segments = PathParser(path).parse();
+			bool with_path = (paths != nullptr);
+			std::vector<PathNode<J>> nodes;
+			nodes.push_back(PathNode<J>{root, with_path ? String("$") : String()});
+			for (const auto& seg : segments) {
+				std::vector<PathNode<J>> next;
+				for (const auto& n : nodes) {
+					if (seg.descendant) {
+						std::vector<PathNode<J>> all;
+						descendants(n, with_path, all);
+						for (const auto& d : all) {
+							for (const auto& sel : seg.selectors) {
+								apply_selector(sel, d, with_path, next);
+							}
+						}
+					} else {
+						for (const auto& sel : seg.selectors) {
+							apply_selector(sel, n, with_path, next);
+						}
+					}
+				}
+				nodes = std::move(next);
+			}
+			std::vector<J*> ret;
+			ret.reserve(nodes.size());
+			if (paths != nullptr) {
+				paths->clear();
+				paths->reserve(nodes.size());
+			}
+			for (const auto& n : nodes) {
+				ret.push_back(n.node);
+				if (paths != nullptr) {
+					paths->push_back(n.path);
+				}
+			}
+			return ret;
+		}
+	}
+
+	const JSON*
+	JSON::pointer(const String& ptr) const
+	{
+		return pointer_find(this, ptr);
+	}
+
+	JSON*
+	JSON::pointer(const String& ptr)
+	{
+		return pointer_find(this, ptr);
+	}
+
+	JSON&
+	JSON::pointer_create(const String& ptr)
+	{
+		JSON* node = this;
+		for (const auto& token : pointer_tokens(ptr)) {
+			int64_t i = (token == "-") ? -2 : pointer_index(token);
+			if (node->is_null()) {
+				// null becomes an array for an index or "-", else an object
+				if (i != -1) {
+					*node = Array<JSON>();
+				} else {
+					*node = AArray<JSON>();
+				}
+			}
+			if (node->is_object()) {
+				node = &(*node)[token];
+			} else if (node->is_array()) {
+				Array<JSON>& a = node->get_array();
+				if (i == -2) {
+					i = a.max + 1;
+				}
+				if (i < 0) {
+					throw Error(S + "JSON pointer \"" + ptr + "\": \"" + token + "\" is no array index");
+				}
+				node = &a[(int)i];
+			} else {
+				throw Error(S + "JSON pointer \"" + ptr + "\": \"" + token + "\" below a value that is neither object nor array");
+			}
+		}
+		return *node;
+	}
+
+	String
+	JSON::pointer_escape(const String& token)
+	{
+		String ret;
+		for (char c : token) {
+			if (c == '~') {
+				ret += "~0";
+			} else if (c == '/') {
+				ret += "~1";
+			} else {
+				ret.push_back(c);
+			}
+		}
+		return ret;
+	}
+
+	std::vector<const JSON*>
+	JSON::query(const String& path, std::vector<String>* paths) const
+	{
+		return path_query(this, path, paths);
+	}
+
+	std::vector<JSON*>
+	JSON::query(const String& path, std::vector<String>* paths)
+	{
+		return path_query(this, path, paths);
+	}
+
 }
