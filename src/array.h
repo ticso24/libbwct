@@ -18,10 +18,10 @@ namespace bwct
 	template <class T>
 	class Array {
 	private:
-		int num_elem;
+		size_t num_elem;
 	protected:
 		T **elements;
-		void setsize(const int i);
+		void setsize(const size_t i);
 	public:
 		template <bool IsConst>
 		struct Iterator {
@@ -161,13 +161,13 @@ namespace bwct
 		class Existing {
 		public:
 			using reference = typename std::conditional_t<IsConst, const T&, T&>;
-			using value_type = std::pair<int, reference>;
+			using value_type = std::pair<size_t, reference>;
 
 			class Iterator {
 			private:
 				T* const* elements;
-				int pos;
-				int last;
+				ptrdiff_t pos;
+				ptrdiff_t last;
 
 				void skip() noexcept {
 					while (pos <= last && elements[pos] == NULL) {
@@ -183,13 +183,13 @@ namespace bwct
 				using difference_type   = std::ptrdiff_t;
 
 				Iterator() noexcept : elements(NULL), pos(0), last(-1) {}
-				Iterator(T* const* relements, int rpos, int rlast) noexcept
+				Iterator(T* const* relements, ptrdiff_t rpos, ptrdiff_t rlast) noexcept
 				    : elements(relements), pos(rpos), last(rlast) {
 					skip();
 				}
 
 				value_type operator*() const {
-					return value_type(pos, *elements[pos]);
+					return value_type((size_t)pos, *elements[pos]);
 				}
 
 				Iterator& operator++() noexcept {
@@ -235,10 +235,9 @@ namespace bwct
 			return Existing<true>(this);
 		}
 		// the types the standard library expects from a container
-		// (std::back_inserter, std::stack, std::queue, ...); size_type is
-		// int like size() and the index operators
+		// (std::back_inserter, std::stack, std::queue, ...)
 		using value_type      = T;
-		using size_type       = int;
+		using size_type       = size_t;
 		using difference_type = std::ptrdiff_t;
 		using reference       = T&;
 		using const_reference = const T&;
@@ -281,7 +280,9 @@ namespace bwct
 		auto crend() const {
 			return std::make_reverse_iterator(cbegin());
 		}
-		int max;
+		// index of the last element, -1 for an empty array: signed for the
+		// existing code (max < 0, i <= max), new code should use size()/empty()
+		ptrdiff_t max;
 		Array() noexcept;
 		Array(const Array &src);
 		Array(Array &&src) noexcept;
@@ -290,30 +291,32 @@ namespace bwct
 		Array(InputIt first, InputIt last);
 		~Array() noexcept;
 		void clear() noexcept;
-		void erase(const int i) noexcept;
+		void erase(const size_type i) noexcept;
 		iterator erase(iterator pos);
 		iterator erase(const_iterator pos);
 		iterator erase(iterator first, iterator last);
 		iterator erase(const_iterator first, const_iterator last);
-		void insert(const int i);
+		void insert(const size_type i);
 		iterator insert(const_iterator pos, const T& value);
 		iterator insert(const_iterator pos, T&& value );
-		iterator insert(const_iterator pos, int count, const T& value);
+		iterator insert(const_iterator pos, size_type count, const T& value);
 		template<class InputIt>
 		iterator insert(const_iterator pos, InputIt first, InputIt last);
 		iterator insert(const_iterator pos, std::initializer_list<T> ilist);
-		void clear(const int i);
-		T* cutptr(const int i);
-		void pasteptr(const int i, T* ptr);
+		void clear(const size_type i);
+		T* cutptr(const size_type i);
+		void pasteptr(const size_type i, T* ptr);
 		bool operator==(const Array &lh) const noexcept;
 		bool operator!=(const Array &lh) const noexcept;
 		const Array<T>& operator=(const Array &lh);
 		const Array<T>& operator=(Array &&lh) noexcept;
 		const Array<T>& operator=(std::initializer_list<T> ilist);
-		T& at(const int i);
-		const T& at(const int i) const;
-		T& operator[](const int i);
-		const T& operator[](const int i) const;
+		// at() and the const operator[] throw for an index >= size(),
+		// the non-const operator[] grows the array up to the index
+		T& at(const size_type i);
+		const T& at(const size_type i) const;
+		T& operator[](const size_type i);
+		const T& operator[](const size_type i) const;
 		void push_back(const T &rh);
 		void push_back(T &&rh);
 		template <typename... Args>
@@ -331,12 +334,12 @@ namespace bwct
 		Array<T>& operator<<(T &&rh);
 		Array<T>& operator<<(const Array<T> &rh);
 		Array<T>& operator<<(Array<T> &&rh);
-		[[nodiscard]] bool exists(const int i) const noexcept;
-		[[deprecated("returns size() - 1, use size()")]] int getsize() noexcept;
+		[[nodiscard]] bool exists(const size_type i) const noexcept;
+		[[deprecated("returns size() - 1, use size()")]] ptrdiff_t getsize() noexcept;
 		[[deprecated("use back()")]] T& getlast();
 		T merge(const T& separator);
-		int size() const {
-			return max + 1;
+		size_type size() const noexcept {
+			return (size_type)(max + 1);
 		}
 		[[nodiscard]] bool empty() const noexcept {
 			return max < 0;
@@ -347,16 +350,17 @@ namespace bwct
 		T& back();
 		const T& back() const;
 		// room for n elements without reallocation, size() is not changed
-		void reserve(int n);
-		int capacity() const noexcept {
+		void reserve(size_type n);
+		size_type capacity() const noexcept {
 			return num_elem;
 		}
+		// max stays a valid ptrdiff_t and the byte size can't overflow
 		size_type max_size() const noexcept {
-			return INT_MAX;
+			return PTRDIFF_MAX / sizeof(T*);
 		}
 		// new elements are default constructed or copies of value
-		void resize(int n);
-		void resize(int n, const T& value);
+		void resize(size_type n);
+		void resize(size_type n, const T& value);
 		// exchanges the content, no element is copied
 		void swap(Array& other) noexcept;
 		friend void swap(Array& a, Array& b) noexcept {
@@ -366,7 +370,8 @@ namespace bwct
 		void sort();
 		void sort(int (*func) (const T**, const T**));
 		void shuffle();
-		[[nodiscard]] int indexof(T &value) const noexcept;
+		// -1 if not found
+		[[nodiscard]] ptrdiff_t indexof(T &value) const noexcept;
 		String tinfo() const;
 	};
 
@@ -443,7 +448,7 @@ namespace bwct
 
 	template <class T>
 	void Array<T>::clear() noexcept {
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			delete elements[i];
 			elements[i] = NULL;
 		}
@@ -455,9 +460,8 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::clear(const int i) {
-		cassert(i >= 0);
-		if (i > max)
+	Array<T>::clear(const size_type i) {
+		if (i >= size())
 			return;
 		delete elements[i];
 		elements[i] = NULL;
@@ -465,13 +469,12 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::insert(const int i) {
-		cassert(i >= 0);
-		if (i - 1 > max)
+	Array<T>::insert(const size_type i) {
+		if (i > size())
 			return;
-		setsize(max + 1);
-		if (i <= max) {
-			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
+		setsize(size());
+		if (i < size()) {
+			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (size() - i));
 			max++;
 			elements[i] = NULL;
 		}
@@ -481,8 +484,8 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::insert(const_iterator pos, const T& value)
 	{
-		int i = pos.pos - elements;
-		setsize(max + 1);
+		ptrdiff_t i = pos.pos - elements;
+		setsize(size());
 		if (i <= max) {
 			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
 			max++;
@@ -499,8 +502,8 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::insert(const_iterator pos, T&& value )
 	{
-		int i = pos.pos - elements;
-		setsize(max + 1);
+		ptrdiff_t i = pos.pos - elements;
+		setsize(size());
 		if (i <= max) {
 			memmove(&elements[i + 1], &elements[i], sizeof(T*) * (max - i + 1));
 			max++;
@@ -515,24 +518,28 @@ namespace bwct
 
 	template <class T>
 	typename Array<T>::iterator
-	Array<T>::insert(const_iterator pos, int count, const T& value)
+	Array<T>::insert(const_iterator pos, size_type count, const T& value)
 	{
-		int i = pos.pos - elements;
-		if (count <= 0) {
+		ptrdiff_t i = pos.pos - elements;
+		if (count == 0) {
 			return iterator(&elements[i]);
 		}
-		setsize(std::max(max, i - 1) + count);
+		if (count > max_size() - size()) {
+			throw Error(S + "Array::insert: invalid count " + (ptrdiff_t)count);
+		}
+		const ptrdiff_t n = (ptrdiff_t)count;
+		setsize((size_t)(std::max(max, i - 1) + n));
 		if (i <= max) {
-			memmove(&elements[i + count], &elements[i], sizeof(T*) * (max - i + 1));
-			for (int x = 0; x < count; ++x) {
+			memmove(&elements[i + n], &elements[i], sizeof(T*) * (max - i + 1));
+			for (ptrdiff_t x = 0; x < n; ++x) {
 				elements[i + x] = NULL;
 			}
-			max += count;
+			max += n;
 		} else {
 			// insert at end()
-			max = i + count - 1;
+			max = i + n - 1;
 		}
-		for (int x = 0; x < count; ++x) {
+		for (ptrdiff_t x = 0; x < n; ++x) {
 			elements[i + x] = new T(value);
 		}
 		return iterator(&elements[i]);
@@ -543,7 +550,7 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::insert(const_iterator pos, InputIt first, InputIt last)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		for (auto x = first; x != last; ++x) {
 			pos = insert(pos, *x);
 			++pos;
@@ -555,7 +562,7 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::insert(const_iterator pos, std::initializer_list<T> ilist)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		for (auto x = ilist.begin(); x != ilist.end(); ++x) {
 			pos = insert(pos, T(*x));
 			++pos;
@@ -616,16 +623,15 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::erase(const int i) noexcept {
-		abort_assert(i <= max);
-		abort_assert(i >= 0);
+	Array<T>::erase(const size_type i) noexcept {
+		abort_assert(i < size());
 		// abort_assert is gone in release builds
-		if (i < 0 || i > max) {
+		if (i >= size()) {
 			return;
 		}
 		delete elements[i];
-		if (i != max)
-			memmove(&elements[i], &elements[i + 1], sizeof(T*) * (max - i));
+		if (i + 1 != size())
+			memmove(&elements[i], &elements[i + 1], sizeof(T*) * (size() - 1 - i));
 		elements[max] = NULL;
 		max--;
 	}
@@ -634,7 +640,7 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::erase(iterator pos)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		erase(i);
 		return iterator(&elements[i]);
 	}
@@ -643,7 +649,7 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::erase(const_iterator pos)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		erase(i);
 		return iterator(&elements[i]);
 	}
@@ -652,16 +658,16 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::erase(iterator first, iterator last)
 	{
-		int i = first.pos - elements;
-		int j = last.pos - elements;
-		const int num = j - i;
-		for (int x = i; x < j; ++x) {
+		ptrdiff_t i = first.pos - elements;
+		ptrdiff_t j = last.pos - elements;
+		const ptrdiff_t num = j - i;
+		for (ptrdiff_t x = i; x < j; ++x) {
 			delete elements[x];
 		}
 		if (j <= max)
 			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - j + 1));
 		// clear the now unused slots, they still hold pointers to moved or deleted objects
-		for (int x = max - num + 1; x <= max; ++x) {
+		for (ptrdiff_t x = max - num + 1; x <= max; ++x) {
 			elements[x] = NULL;
 		}
 		max -= num;
@@ -672,16 +678,16 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::erase(const_iterator first, const_iterator last)
 	{
-		int i = first.pos - elements;
-		int j = last.pos - elements;
-		const int num = j - i;
-		for (int x = i; x < j; ++x) {
+		ptrdiff_t i = first.pos - elements;
+		ptrdiff_t j = last.pos - elements;
+		const ptrdiff_t num = j - i;
+		for (ptrdiff_t x = i; x < j; ++x) {
 			delete elements[x];
 		}
 		if (j <= max)
 			memmove(&elements[i], &elements[i + num], sizeof(T*) * (max - j + 1));
 		// clear the now unused slots, they still hold pointers to moved or deleted objects
-		for (int x = max - num + 1; x <= max; ++x) {
+		for (ptrdiff_t x = max - num + 1; x <= max; ++x) {
 			elements[x] = NULL;
 		}
 		max -= num;
@@ -690,12 +696,15 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::setsize(const int i) {
+	Array<T>::setsize(const size_t i) {
 		if (i >= num_elem) {
-			int new_num = num_elem;
+			if (i >= max_size()) {
+				throw std::bad_alloc();
+			}
+			size_t new_num = num_elem;
 			if (i >= 1024) {
 				// grow geometrically, linear growth is O(n^2) for many push_back()
-				new_num = i + i / 2;
+				new_num = std::min(i + i / 2, max_size());
 			} else {
 				new_num = (new_num > 0) ? new_num : 8;
 				while (i >= new_num) {
@@ -719,7 +728,7 @@ namespace bwct
 		if (max != lh.max) {
 			return false;
 		}
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			if (elements[i] != NULL && lh.elements[i] != NULL) {
 				if (!(*elements[i] == *lh.elements[i])) {
 					return false;
@@ -749,8 +758,8 @@ namespace bwct
 		// NULL slots (see exists()) are copied as NULL slots
 		Array<T> tmp;
 		if (lh.max >= 0) {
-			tmp.setsize(lh.max);
-			for (int i = 0; i <= lh.max; i++) {
+			tmp.setsize((size_t)lh.max);
+			for (ptrdiff_t i = 0; i <= lh.max; i++) {
 				tmp.max = i;
 				if (lh.elements[i] != NULL) {
 					tmp.elements[i] = new T(*lh.elements[i]);
@@ -789,10 +798,9 @@ namespace bwct
 
 	template <class T>
 	T*
-	Array<T>::cutptr(const int i) {
-		cassert(i >= 0);
-		// cassert is gone in release builds, nothing to cut beyond the end
-		if (i < 0 || i > max) {
+	Array<T>::cutptr(const size_type i) {
+		// nothing to cut beyond the end
+		if (i >= size()) {
 			return NULL;
 		}
 		T *tmp = elements[i];
@@ -802,15 +810,15 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::pasteptr(const int i, T* ptr) {
-		cassert(i >= 0);
-		if (i < 0) {
-			throw Error(S + "Array::pasteptr: negative index " + i);
+	Array<T>::pasteptr(const size_type i, T* ptr) {
+		// also a negative int index, converted to size_t
+		if (i >= max_size()) {
+			throw Error(S + "Array::pasteptr: index " + (ptrdiff_t)i + " out of range");
 		}
-		if (i > max) {
+		if (i >= size()) {
 			// setsize() first: if it throws, max must still be valid
 			setsize(i);
-			max = i;
+			max = (ptrdiff_t)i;
 		}
 		delete elements[i];
 		elements[i] = ptr;
@@ -818,11 +826,12 @@ namespace bwct
 
 	template <class T>
 	const T&
-	Array<T>::at(int i) const {
+	Array<T>::at(size_type i) const {
 
 		// cassert is gone in release builds, check for real
-		if (i < 0 || i > max) {
-			throw Error(S + "Array::at: index " + i + " out of range");
+		if (i >= size()) {
+			// signed, a negative int index shows as such
+			throw Error(S + "Array::at: index " + (ptrdiff_t)i + " out of range");
 		}
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
@@ -833,10 +842,10 @@ namespace bwct
 
 	template <class T>
 	T&
-	Array<T>::at(int i) {
+	Array<T>::at(size_type i) {
 		// at() never grows the array, a slot beyond the end is NULL anyway
-		if (i < 0 || i > max) {
-			throw Error(S + "Array::at: index " + i + " out of range");
+		if (i >= size()) {
+			throw Error(S + "Array::at: index " + (ptrdiff_t)i + " out of range");
 		}
 		if (!elements[i]) {
 			TError(S + "index " + i + " is NULL");
@@ -846,11 +855,11 @@ namespace bwct
 
 	template <class T>
 	const T&
-	Array<T>::operator[](int i) const {
+	Array<T>::operator[](size_type i) const {
 
 		// cassert is gone in release builds, check for real
-		if (i < 0 || i > max) {
-			throw Error(S + "Array::operator[]: index " + i + " out of range and const");
+		if (i >= size()) {
+			throw Error(S + "Array::operator[]: index " + (ptrdiff_t)i + " out of range and const");
 		}
 		Array<T> *me = const_cast<Array<T>*>(this);
 		if (!elements[i]) {
@@ -861,13 +870,14 @@ namespace bwct
 
 	template <class T>
 	T&
-	Array<T>::operator[](int i) {
-		if (i < 0) {
-			throw Error(S + "Array::operator[]: negative index " + i);
+	Array<T>::operator[](size_type i) {
+		// also a negative int index, converted to size_t
+		if (i >= max_size()) {
+			throw Error(S + "Array::operator[]: index " + (ptrdiff_t)i + " out of range");
 		}
-		if (i > max) {
+		if (i >= size()) {
 			setsize(i);
-			max = i;
+			max = (ptrdiff_t)i;
 		}
 		if (!elements[i])
 			elements[i] = new T();
@@ -877,7 +887,7 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::push_back(const T& rh) {
-		setsize(max + 1);
+		setsize(size());
 		max++;
 		elements[max] = new T(rh);
 	}
@@ -885,7 +895,7 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::push_back(T&& rh) {
-		setsize(max + 1);
+		setsize(size());
 		max++;
 		elements[max] = new T(std::forward<T>(rh));
 	}
@@ -895,7 +905,7 @@ namespace bwct
 	T&
 	Array<T>::emplace_back(Args&&... args)
 	{
-		setsize(max + 1);
+		setsize(size());
 		max++;
 		elements[max] = new T(std::forward<Args>(args)...);
 		return *elements[max];
@@ -906,11 +916,11 @@ namespace bwct
 	typename Array<T>::iterator
 	Array<T>::emplace(const_iterator pos, Args&&... args)
 	{
-		int i = pos.pos - elements;
+		ptrdiff_t i = pos.pos - elements;
 		// construct first: args may refer to an element that gets moved
 		T* nelem = new T(std::forward<Args>(args)...);
 		try {
-			setsize(max + 1);
+			setsize(size());
 		} catch (...) {
 			delete nelem;
 			throw;
@@ -929,7 +939,7 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::push_front(const T& rh) {
-		setsize(max + 1);
+		setsize(size());
 		memmove(&elements[1], &elements[0], sizeof(T*) * (max + 1));
 		max++;
 		elements[0] = new T(rh);
@@ -938,7 +948,7 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::push_front(T&& rh) {
-		setsize(max + 1);
+		setsize(size());
 		memmove(&elements[1], &elements[0], sizeof(T*) * (max + 1));
 		max++;
 		elements[0] = new T(std::forward<T>(rh));
@@ -949,7 +959,7 @@ namespace bwct
 	void
 	Array<T>::emplace_front(Args&&... args)
 	{
-		setsize(max + 1);
+		setsize(size());
 		memmove(&elements[1], &elements[0], sizeof(T*) * (max + 1));
 		max++;
 		elements[0] = new T(std::forward<Args>(args)...);
@@ -982,7 +992,7 @@ namespace bwct
 	template <class T>
 	Array<T>&
 	Array<T>::operator<<(const T& rh) {
-		setsize(max + 1);
+		setsize(size());
 		elements[max + 1] = new T(rh);
 		max++;
 		return *this;
@@ -991,7 +1001,7 @@ namespace bwct
 	template <class T>
 	Array<T>&
 	Array<T>::operator<<(T&& rh) {
-		setsize(max + 1);
+		setsize(size());
 		elements[max + 1] = new T(std::forward<T>(rh));
 		max++;
 		return *this;
@@ -1001,9 +1011,12 @@ namespace bwct
 	Array<T>&
 	Array<T>::operator<<(const Array<T>& rh) {
 		// rh may be *this, so take the count before we start appending
-		const int num = rh.max + 1;
-		setsize(max + num);
-		for (int i = 0; i < num; i++) {
+		const size_type num = rh.size();
+		if (num == 0) {
+			return *this;
+		}
+		setsize(size() + num - 1);
+		for (size_type i = 0; i < num; i++) {
 			max++;
 			// NULL slots (see exists()) stay NULL slots
 			if (rh.elements[i] != NULL) {
@@ -1020,8 +1033,10 @@ namespace bwct
 			// can not steal from ourself
 			return (*this) << (const Array<T>&)rh;
 		}
-		setsize(max + rh.max + 1);
-		for (int64_t i = 0; i <= rh.max; i++) {
+		if (!rh.empty()) {
+			setsize(size() + rh.size() - 1);
+		}
+		for (ptrdiff_t i = 0; i <= rh.max; i++) {
 			// steal the pointer from the source object
 			max++;
 			elements[max] = rh.elements[i];
@@ -1034,14 +1049,14 @@ namespace bwct
 
 	template <class T>
 	bool
-	Array<T>::exists(const int i) const noexcept {
-		if (i > max || i < 0)
-			return 0;
+	Array<T>::exists(const size_type i) const noexcept {
+		if (i >= size())
+			return false;
 		return (elements[i] != NULL);
 	}
 
 	template <class T>
-	int
+	ptrdiff_t
 	Array<T>::getsize() noexcept {
 		return max;
 	}
@@ -1090,7 +1105,10 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::reserve(int n) {
+	Array<T>::reserve(size_type n) {
+		if (n > max_size()) {
+			throw std::bad_alloc();
+		}
 		if (n > num_elem) {
 			// exactly n, setsize() would round up
 			T **tmp = (T **)realloc(elements, n * sizeof(T*));
@@ -1104,16 +1122,17 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::resize(int n) {
-		if (n < 0) {
-			throw Error(S + "Array::resize: negative size " + n);
+	Array<T>::resize(size_type n) {
+		// also a negative int size, converted to size_t
+		if (n > max_size()) {
+			throw Error(S + "Array::resize: invalid size " + (ptrdiff_t)n);
 		}
-		while (max + 1 > n) {
+		while (size() > n) {
 			pop_back();
 		}
-		if (n > max + 1) {
+		if (n > size()) {
 			setsize(n - 1);
-			while (max + 1 < n) {
+			while (size() < n) {
 				// max only counts constructed elements, if new throws
 				elements[max + 1] = new T();
 				max++;
@@ -1123,18 +1142,18 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::resize(int n, const T& value) {
-		if (n < 0) {
-			throw Error(S + "Array::resize: negative size " + n);
+	Array<T>::resize(size_type n, const T& value) {
+		if (n > max_size()) {
+			throw Error(S + "Array::resize: invalid size " + (ptrdiff_t)n);
 		}
-		while (max + 1 > n) {
+		while (size() > n) {
 			pop_back();
 		}
-		if (n > max + 1) {
+		if (n > size()) {
 			// value may be one of our elements: realloc only moves the
 			// pointers, the element itself stays where it is
 			setsize(n - 1);
-			while (max + 1 < n) {
+			while (size() < n) {
 				elements[max + 1] = new T(value);
 				max++;
 			}
@@ -1155,7 +1174,7 @@ namespace bwct
 		T ret;
 		bool first = true;
 
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			if (first) {
 				first = false;
 			} else {
@@ -1167,9 +1186,9 @@ namespace bwct
 	}
 
 	template <class T>
-	int
+	ptrdiff_t
 	Array<T>::indexof(T &value) const noexcept {
-		for (int i = 0; i <= max; i++) {
+		for (ptrdiff_t i = 0; i <= max; i++) {
 			if (elements[i] != NULL && *elements[i] == value)
 				return i;
 		}

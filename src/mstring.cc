@@ -868,7 +868,7 @@ namespace bwct
 		for (const auto& [i, str] : rhs.existing()) {
 			memcpy(d + size, str.get_data(), str.ln + 1);
 			size += str.ln;
-			if (i < rhs.max) {
+			if (i + 1 < rhs.size()) {
 				memcpy(d + size, bind.get_data(), bind.ln + 1);
 				size += bind.ln;
 			}
