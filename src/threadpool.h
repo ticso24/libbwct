@@ -27,14 +27,28 @@
 namespace bwct
 {
 
+	/*
+	 * Pool of worker threads.
+	 * Threadpool() starts no threads: safe as a global object and across
+	 * fork(), the threads are started later with start(), e.g. in the child
+	 * after fork(). Without running workers AddJob() and the parallel_*()
+	 * calls do their work in the calling thread.
+	 * Threads don't survive fork(): if workers run, call stop() before
+	 * fork() and start() again afterwards (in the parent and/or the child).
+	 */
 	class Threadpool : public Base {
 	private:
 		Mutex queue_mtx;
 		CV queue_cv;
+		// serializes start() and stop()
+		std::mutex control_mtx;
 		Array<std::thread> workers;
 		Array<std::function<void()>> queue;
-		int active_workers;
-		bool stop_threads;
+		std::atomic<int> active_workers{0};
+		std::atomic<int> num_workers{0};
+		// workers take jobs, changed under queue_mtx
+		std::atomic<bool> running{false};
+		bool stop_threads = false;
 
 		void worker();
 
@@ -62,8 +76,21 @@ namespace bwct
 		template <typename F, typename... Args>
 		auto AddJob(F&& f, Args&&... args) -> std::future<decltype(f(args...))>;
 
+		// no threads yet, see start()
+		Threadpool();
+		// starts num threads at once, as start(num)
 		Threadpool(int num);
 		~Threadpool();
+
+		// starts num worker threads, Error if already started
+		void start(int num);
+		// the queued jobs are finished, the workers end and jobs run in the
+		// calling thread again; not from a job of this pool (Error)
+		void stop();
+		[[nodiscard]] bool started() const noexcept
+		{
+			return running;
+		}
 
 		int get_active()
 		{
@@ -72,12 +99,12 @@ namespace bwct
 
 		int get_inactive()
 		{
-			return workers.max + 1 - active_workers;
+			return num_workers - active_workers;
 		}
 
 		int get_num()
 		{
-			return workers.max + 1;
+			return num_workers;
 		}
 
 		/*
@@ -135,7 +162,10 @@ namespace bwct
 		bool async = true;
 
 		Mutex::Guard mtx(queue_mtx);
-		if (get_inactive() == 0) {
+		if (!running) {
+			// not started or stopped: run in the calling thread
+			async = false;
+		} else if (get_inactive() == 0) {
 			// test if we are already running by one of our workers
 			auto thread = std::this_thread::get_id();
 			for (const auto& worker : workers) {

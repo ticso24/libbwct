@@ -217,7 +217,7 @@ namespace bwct
 			msg = rh.msg;
 			return *this;
 		}
-		Error& operator= (Error&& rh) {
+		Error& operator= (Error&& rh) noexcept {
 			msg = std::move(rh.msg);
 			return *this;
 		}

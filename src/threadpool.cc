@@ -30,26 +30,79 @@ namespace bwct
 		}
 	}
 
+	Threadpool::Threadpool()
+	{
+	}
+
 	Threadpool::Threadpool(int num)
 	{
-		active_workers = 0;
-		stop_threads = false;
-		for (int i = 0; i < num; i++) {
-			workers[i] = std::thread([this]() { this->worker(); });
-		}
+		start(num);
 	}
 
 	Threadpool::~Threadpool()
 	{
-		// signal and wait for workers to stop before we desonstruct ourself
+		// wait for the workers to stop before we destruct ourself
+		try {
+			stop();
+		} catch (...) {
+			// destructed by one of our own workers, nothing we can do
+		}
+	}
+
+	void
+	Threadpool::start(int num)
+	{
+		std::lock_guard<std::mutex> ctl(control_mtx);
+		Mutex::Guard mtx(queue_mtx);
+		if (running) {
+			throw Error("Threadpool::start: already started");
+		}
+		if (num < 0) {
+			throw Error(S + "Threadpool::start: invalid number of threads " + num);
+		}
+		// the workers wait for queue_mtx until we are done
+		try {
+			for (int i = 0; i < num; i++) {
+				workers.push_back(std::thread([this]() { this->worker(); }));
+				num_workers++;
+			}
+		} catch (...) {
+			// keep the threads we got, stop() ends them
+			running = (num_workers > 0);
+			throw;
+		}
+		running = (num_workers > 0);
+	}
+
+	void
+	Threadpool::stop()
+	{
+		std::lock_guard<std::mutex> ctl(control_mtx);
+		Array<std::thread> old;
 		{
 			Mutex::Guard mtx(queue_mtx);
+			if (workers.empty()) {
+				return;
+			}
+			auto self = std::this_thread::get_id();
+			for (const auto& w : workers) {
+				if (w.get_id() == self) {
+					throw Error("Threadpool::stop: called by a job of this pool");
+				}
+			}
+			// new jobs run in the calling thread from now on, the queued
+			// ones are still done by the workers
+			running = false;
 			stop_threads = true;
 			queue_cv.broadcast();
+			old = std::move(workers);
 		}
-		for (auto& worker : workers) {
-			worker.join();
+		for (auto& w : old) {
+			w.join();
 		}
+		Mutex::Guard mtx(queue_mtx);
+		stop_threads = false;
+		num_workers = 0;
 	}
 
 }

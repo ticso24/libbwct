@@ -44,7 +44,7 @@ namespace bwct
 		Thread();
 		Thread(const Thread& cpy) = delete;
 		Thread& operator=(const Thread& cpy) = delete;
-		Thread& operator=(const Thread&& cpy) = delete;
+		Thread& operator=(Thread&& cpy) = delete;
 		virtual void start();
 		// Threads are detached by default and delete themselves when they end.
 		// A joinable thread (setjoinable(true) before start()) does not delete

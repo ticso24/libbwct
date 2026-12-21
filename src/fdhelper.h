@@ -43,6 +43,9 @@ namespace bwct
 		File();
 		File(const File& file);
 		File& operator=(const File& file);
+		// takes over the descriptor and unread buffered data, file is closed
+		File(File&& file) noexcept;
+		File& operator=(File&& file);
 		File(const String& path, int flags = O_RDONLY);
 		File(int nfd);
 		~File();

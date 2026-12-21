@@ -229,6 +229,40 @@ namespace bwct
 		return *this;
 	}
 
+	File::File(File&& file) noexcept : Base() {
+		fd = file.fd;
+		file.fd = -1;
+		filename = std::move(file.filename);
+		rbufsize = file.rbufsize;
+		rbufpos = (rbufsize > 0) ? readbuf : NULL;
+		if (rbufsize > 0) {
+			memcpy(readbuf, file.rbufpos, rbufsize);
+		}
+		file.rbufpos = NULL;
+		file.rbufsize = 0;
+	}
+
+	File&
+	File::operator=(File&& file) {
+		if (this == &file) {
+			return *this;
+		}
+		if (opened()) {
+			close();
+		}
+		fd = file.fd;
+		file.fd = -1;
+		filename = std::move(file.filename);
+		rbufsize = file.rbufsize;
+		rbufpos = (rbufsize > 0) ? readbuf : NULL;
+		if (rbufsize > 0) {
+			memcpy(readbuf, file.rbufpos, rbufsize);
+		}
+		file.rbufpos = NULL;
+		file.rbufsize = 0;
+		return *this;
+	}
+
 	File::File(const String& path, int flags) {
 		rbufpos = NULL;
 		rbufsize = 0;
