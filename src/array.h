@@ -19,9 +19,11 @@ namespace bwct
 	class Array {
 	private:
 		size_t num_elem;
+		// j is the highest index we need, -1: room for 0 elements;
+		// derived classes use reserve(count), setsize(i) is reserve(i + 1)
+		void setsize(const ssize_t j);
 	protected:
 		T **elements;
-		void setsize(const ssize_t j);
 	public:
 		template <bool IsConst>
 		struct Iterator {
