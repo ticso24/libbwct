@@ -21,7 +21,7 @@ namespace bwct
 		size_t num_elem;
 	protected:
 		T **elements;
-		void setsize(const size_t i);
+		void setsize(const ssize_t j);
 	public:
 		template <bool IsConst>
 		struct Iterator {
@@ -696,7 +696,12 @@ namespace bwct
 
 	template <class T>
 	void
-	Array<T>::setsize(const size_t i) {
+	Array<T>::setsize(const ssize_t j) {
+		// j is the highest index we need, -1: room for 0 elements
+		if (j < 0) {
+			return;
+		}
+		const size_t i = j;
 		if (i >= num_elem) {
 			if (i >= max_size()) {
 				throw std::bad_alloc();
@@ -1106,6 +1111,11 @@ namespace bwct
 	template <class T>
 	void
 	Array<T>::reserve(size_type n) {
+		// a negative int (huge as size_type) reserves nothing, as with
+		// the former int parameter
+		if ((ptrdiff_t)n < 0) {
+			return;
+		}
 		if (n > max_size()) {
 			throw std::bad_alloc();
 		}

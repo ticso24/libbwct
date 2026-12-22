@@ -27,7 +27,7 @@ namespace bwct
 	private:
 		size_t num_elem;
 		T *elements;
-		void setsize(const size_t i);
+		void setsize(const ssize_t j);
 		// scalars with (), so emplace_back(int) still works for SArray<char>,
 		// aggregates like struct iovec with {}
 		template <typename... Args>
@@ -498,7 +498,12 @@ namespace bwct
 
 	template <class T>
 	void
-	SArray<T>::setsize(const size_t i) {
+	SArray<T>::setsize(const ssize_t j) {
+		// j is the highest index we need, -1: room for 0 elements
+		if (j < 0) {
+			return;
+		}
+		const size_t i = j;
 		if (i >= num_elem) {
 			if (i >= max_size()) {
 				throw std::bad_alloc();
@@ -768,6 +773,11 @@ namespace bwct
 	template <class T>
 	void
 	SArray<T>::reserve(size_type n) {
+		// a negative int (huge as size_type) reserves nothing, as with
+		// the former int parameter
+		if ((ptrdiff_t)n < 0) {
+			return;
+		}
 		if (n > max_size()) {
 			throw std::bad_alloc();
 		}
