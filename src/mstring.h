@@ -568,9 +568,9 @@ namespace bwct
 		// -1 is up to the end
 		[[deprecated("use u_substr(begin, end - begin + 1) or u_substr(begin)")]]
 		[[nodiscard]] String u_cut(size_t begin, ssize_t end = -1) const;
-		[[nodiscard]] Array<String> split(String delim) const;
-		[[nodiscard]] Array<String> split(String delim, int64_t len) const;
-		[[nodiscard]] Array<String> strsplit(String delim) const;
+		[[nodiscard]] Array<String> split(const String& delim) const;
+		[[nodiscard]] Array<String> split(const String& delim, int64_t len) const;
+		[[nodiscard]] Array<String> strsplit(const String& delim) const;
 		[[nodiscard]] Array<String> CSVsplit() const;
 		Array<String> linesplit() const;
 		long long getll() const noexcept;

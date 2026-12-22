@@ -1417,7 +1417,7 @@ namespace bwct
 	}
 
 	Array<String>
-	String::strsplit(String delim) const
+	String::strsplit(const String& delim) const
 	{
 		Array<String> ret;
 		String tmp;
@@ -1453,7 +1453,7 @@ namespace bwct
 	}
 
 	Array<String>
-	String::split(String delim) const
+	String::split(const String& delim) const
 	{
 		Array<String> ret;
 		int i;
@@ -1475,7 +1475,7 @@ namespace bwct
 	}
 
 	Array<String>
-	String::split(String delim, int64_t len) const
+	String::split(const String& delim, int64_t len) const
 	{
 		Array<String> ret;
 		int i;

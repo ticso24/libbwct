@@ -388,7 +388,7 @@ namespace bwct
 	}
 
 	String
-	File::realpath(String path) {
+	File::realpath(const String& path) {
 		String ret;
 		char resolve_path[PATH_MAX];
 		char *res;
@@ -404,8 +404,8 @@ namespace bwct
 	}
 
 	String
-	File::abspath(String path) {
-		return realpath(std::move(path)); // TODO realpath resolves softlinks as well
+	File::abspath(const String& path) {
+		return realpath(path); // TODO realpath resolves softlinks as well
 	}
 
 	ssize_t
@@ -438,7 +438,7 @@ namespace bwct
 		bzero(&s, sizeof(s));
 	}
 
-	Stat::Stat(const String path) {
+	Stat::Stat(const String& path) {
 		lstat(path);
 	}
 

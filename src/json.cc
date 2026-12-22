@@ -744,7 +744,7 @@ namespace bwct
 	}
 
 	void
-	JSON::create_table(AArray<JSON>& val, String path) const
+	JSON::create_table(AArray<JSON>& val, const String& path) const
 	{
 #ifdef WITH_VARIANT
 		switch((Type)data.index()) {

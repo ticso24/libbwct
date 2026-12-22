@@ -97,7 +97,7 @@ namespace bwct
 
 		bool parse(const String& json, int64_t maxdepth = 100);
 		String generate(bool newline = false) const;
-		void create_table(AArray<JSON>& val, String path) const;
+		void create_table(AArray<JSON>& val, const String& path) const;
 		// JSON Pointer (RFC 6901): "/devices/0/address", "" is this value;
 		// NULL if there is no such value, Error if the pointer is invalid
 		[[nodiscard]] const JSON* pointer(const String& ptr) const;
