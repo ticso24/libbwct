@@ -405,7 +405,7 @@ namespace bwct
 
 	String
 	File::abspath(String path) {
-		return realpath(path); // TODO realpath resolves softlinks as well
+		return realpath(std::move(path)); // TODO realpath resolves softlinks as well
 	}
 
 	ssize_t

@@ -542,12 +542,12 @@ namespace bwct
 
 	CSSL::Context::Context(const String& keyfile, const String& certdir, const String& chainfile, Array<String> ALPN) {
 		sslContext = NULL;
-		sslContext = initCTX(keyfile, certdir, chainfile, ALPN);
+		sslContext = initCTX(keyfile, certdir, chainfile, std::move(ALPN));
 	}
 
 	SSL_CTX* CSSL::Context::initCTX(const String& keyfile, const String& certdir, const String& chainfile, Array<String> ALPN) {
 		SSL_CTX *newsslContext = NULL;
-		ALPN_options = ALPN;
+		ALPN_options = std::move(ALPN);
 
 		// SSLv23_method handles SSLv2, SSLv3, TLSv1, TLSv1.1 and TLSv1.2, of
 		// which we later disable some unwanted
@@ -646,7 +646,7 @@ namespace bwct
 			SSL_CTX_set_cipher_list(newsslContext,
 			    "EECDH+ECDSA+AESGCM:EECDH+aRSA+AESGCM:EECDH+ECDSA+SHA384:EECDH+ECDSA+SHA256:EECDH+aRSA+SHA384:EECDH+aRSA+SHA256:EECDH+aRSA+RC4:EECDH:EDH+aRSA:!RC4:!aNULL:!eNULL:!LOW:!3DES:!MD5:!EXP:!PSK:!SRP:!DSS");
 
-			if (ALPN.max >= 0) {
+			if (!ALPN_options.empty()) {
 				// setup ALPN callback
 				SSL_CTX_set_alpn_select_cb(newsslContext, alpn_select_proto_cb_helper, this);
 			}

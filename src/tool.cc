@@ -584,7 +584,7 @@ namespace bwct
 						res = wait4(pid, &status, nowait ? WNOHANG : 0, NULL);
 					} while (res == -1 && (errno == EAGAIN || errno == EINTR));
 					if (has_future && res == pid) {
-						String child_output = future.get();
+						const String& child_output = future.get();
 						if (status != 0) {
 							// child returned with an error, log its output
 							syslog(LOG_DEBUG, "exec-output: %s", child_output.c_str());

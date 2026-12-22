@@ -509,7 +509,7 @@ namespace bwct
 	String&
 	String::operator= (File rhs)
 	{
-		String tmp(rhs);
+		String tmp(std::move(rhs));
 		*this = std::move(tmp);
 		return *this;
 	}

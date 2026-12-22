@@ -1665,7 +1665,7 @@ namespace bwct
 			String token;
 			for (size_t i = 1; i <= ptr.length(); i++) {
 				if (i == ptr.length() || ptr[i] == '/') {
-					ret.push_back(token);
+					ret.push_back(std::move(token));
 					token.clear();
 				} else if (ptr[i] == '~') {
 					if (i + 1 < ptr.length() && (ptr[i + 1] == '0' || ptr[i + 1] == '1')) {
@@ -2011,7 +2011,7 @@ namespace bwct
 					} else {
 						PathSelector sel{PathSelector::Kind::name};
 						sel.name = shorthand_name();
-						seg.selectors.push_back(sel);
+						seg.selectors.push_back(std::move(sel));
 					}
 				} else if (peek() == '.') {
 					pos++;
@@ -2021,7 +2021,7 @@ namespace bwct
 					} else {
 						PathSelector sel{PathSelector::Kind::name};
 						sel.name = shorthand_name();
-						seg.selectors.push_back(sel);
+						seg.selectors.push_back(std::move(sel));
 					}
 				} else if (peek() == '[') {
 					bracketed(seg);
@@ -2147,13 +2147,13 @@ namespace bwct
 		// children in order, each followed by its descendants
 		template <class J>
 		void
-		descendants(const PathNode<J>& in, bool with_path, std::vector<PathNode<J>>& out)
+		descendants(PathNode<J> in, bool with_path, std::vector<PathNode<J>>& out)
 		{
-			out.push_back(in);
 			std::vector<PathNode<J>> children;
 			apply_selector(PathSelector{PathSelector::Kind::wildcard}, in, with_path, children);
-			for (const auto& child : children) {
-				descendants(child, with_path, out);
+			out.push_back(std::move(in));
+			for (auto& child : children) {
+				descendants(std::move(child), with_path, out);
 			}
 		}
 
@@ -2190,10 +2190,10 @@ namespace bwct
 				paths->clear();
 				paths->reserve(nodes.size());
 			}
-			for (const auto& n : nodes) {
+			for (auto& n : nodes) {
 				ret.push_back(n.node);
 				if (paths != nullptr) {
-					paths->push_back(n.path);
+					paths->push_back(std::move(n.path));
 				}
 			}
 			return ret;
