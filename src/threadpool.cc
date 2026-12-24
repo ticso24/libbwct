@@ -17,13 +17,16 @@ namespace bwct
 	Threadpool::worker()
 	{
 		Mutex::Guard mtx(queue_mtx);
-		while (!stop_threads || queue.max >= 0) {
-			if (queue.max >= 0) {
-				auto job = std::move(queue[0]);
+		while (!stop_threads || !queue.empty()) {
+			if (!queue.empty()) {
+				auto job = std::move(queue.front());
 				queue.pop_front();
 				active_workers++;
 				mtx.unlock();
 				job();
+				// destruct the job without the lock: something it holds
+				// may use this pool in its destructor
+				job = nullptr;
 				mtx.lock();
 				active_workers--;
 			} else {
@@ -74,8 +77,10 @@ namespace bwct
 	Threadpool::fork_child() noexcept
 	{
 		Pools& p = pools();
+		// destructed at the end, when all pools can be used again
+		std::deque<std::function<void()>> dropped;
 		for (Threadpool* pool : p.list) {
-			pool->after_fork_child();
+			pool->after_fork_child(dropped);
 		}
 		// locked by fork_prepare(), the thread that called fork() owns it
 		// in the child as well
@@ -86,7 +91,7 @@ namespace bwct
 	// are gone, without this exit() crashed in ~Threadpool() (join() of a
 	// thread that doesn't exist) and AddJob() queued jobs nobody did
 	void
-	Threadpool::after_fork_child() noexcept
+	Threadpool::after_fork_child(std::deque<std::function<void()>>& dropped) noexcept
 	{
 		if (!workers.empty()) {
 			// neither join(), detach() nor ~thread() for threads that don't
@@ -94,6 +99,9 @@ namespace bwct
 			new (&workers) Array<std::thread>();
 		}
 		// the parent does these jobs
+		for (auto& job : queue) {
+			dropped.push_back(std::move(job));
+		}
 		queue.clear();
 		running = false;
 		stop_threads = false;

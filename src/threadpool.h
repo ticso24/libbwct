@@ -21,6 +21,7 @@
 #include <exception>
 #include <optional>
 #include <vector>
+#include <deque>
 #include <iterator>
 #include <algorithm>
 
@@ -48,7 +49,8 @@ namespace bwct
 		// serializes start() and stop()
 		std::mutex control_mtx;
 		Array<std::thread> workers;
-		Array<std::function<void()>> queue;
+		// not an Array: pop_front() has to be cheap with many waiting jobs
+		std::deque<std::function<void()>> queue;
 		std::atomic<int> active_workers{0};
 		std::atomic<int> num_workers{0};
 		// workers take jobs, changed under queue_mtx
@@ -61,7 +63,7 @@ namespace bwct
 		static void fork_prepare() noexcept;
 		static void fork_parent() noexcept;
 		static void fork_child() noexcept;
-		void after_fork_child() noexcept;
+		void after_fork_child(std::deque<std::function<void()>>& dropped) noexcept;
 
 		// state of one parallel_*() call, shared by the caller and its
 		// helper jobs: a helper that only starts after the call returned
@@ -187,7 +189,7 @@ namespace bwct
 			}
 		}
 		if (async) {
-			queue << wrapper_func;
+			queue.push_back(std::move(wrapper_func));
 			queue_cv.signal();
 			mtx.unlock();
 		} else {

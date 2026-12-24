@@ -853,27 +853,32 @@ namespace bwct
 	const String&
 	String::join (const Array<String>& rhs, const String &bind)
 	{
-		size_t rhssize = 0;
-		for (const auto& [i, str] : rhs.existing()) {
-			rhssize += str.ln;
-		}
-		if (rhs.max < 0) {
-			free_data();
-			return *this;
-		}
-		bufsize(rhssize + bind.ln * rhs.max + 1);
-		char* d = get_data();
-		d[0] = '\0';
+		// bind only between two elements: NULL slots are skipped, also at the
+		// beginning and at the end
 		size_t size = 0;
+		size_t count = 0;
 		for (const auto& [i, str] : rhs.existing()) {
-			memcpy(d + size, str.get_data(), str.ln + 1);
 			size += str.ln;
-			if (i + 1 < rhs.size()) {
-				memcpy(d + size, bind.get_data(), bind.ln + 1);
-				size += bind.ln;
+			count++;
+		}
+		if (count > 1) {
+			size += bind.ln * (count - 1);
+		}
+		// *this may be bind or an element of rhs
+		String ret;
+		ret.bufsize(size + 1);
+		char* d = ret.get_data();
+		for (const auto& [i, str] : rhs.existing()) {
+			memcpy(d, str.get_data(), str.ln);
+			d += str.ln;
+			if (--count > 0) {
+				memcpy(d, bind.get_data(), bind.ln);
+				d += bind.ln;
 			}
 		}
-		ln = size;
+		*d = '\0';
+		ret.ln = size;
+		swap(ret);
 		return *this;
 	}
 
