@@ -7,3 +7,8 @@ src/config.h
 libbwct.a
 bwctConfig.cmake
 bwctConfigVersion.cmake
+build*/
+CTestTestfile.cmake
+Testing/
+tests/test_*
+!tests/test_*.cc

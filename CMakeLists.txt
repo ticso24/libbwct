@@ -44,6 +44,9 @@ find_library(RESOLV_LIBRARY resolv)
 # setting to applications, ON keeps the behaviour of earlier versions
 option(BWCT_DEBUG "build with assertions and debug checks" ON)
 
+# see tests/CMakeLists.txt
+option(BWCT_TESTS "build the tests, they are run with ctest" OFF)
+
 configure_file(src/config.h.in src/config.h)
 
 add_library(${PROJECT_NAME} STATIC)
@@ -105,6 +108,11 @@ if(CRYPT_LIBRARY)
 endif()
 if(RESOLV_LIBRARY)
 	target_link_libraries(${PROJECT_NAME} PUBLIC resolv)
+endif()
+
+if(BWCT_TESTS)
+	enable_testing()
+	add_subdirectory(tests)
 endif()
 
 include(GNUInstallDirs)

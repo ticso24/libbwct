@@ -1,0 +1,50 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: g++
+            cxx: g++
+            debug: "ON"
+            flags: "-O2 -Wall -Wextra"
+          - name: g++ without assertions
+            cxx: g++
+            debug: "OFF"
+            flags: "-O2 -Wall -Wextra"
+          - name: clang++
+            cxx: clang++
+            debug: "ON"
+            flags: "-O2 -Wall -Wextra"
+          - name: clang++ with ASan and UBSan
+            cxx: clang++
+            debug: "ON"
+            flags: "-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined"
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev zlib1g-dev libbz2-dev
+      - name: Configure
+        run: >
+          cmake -B build -DBWCT_TESTS=ON
+          -DBWCT_DEBUG=${{ matrix.debug }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
