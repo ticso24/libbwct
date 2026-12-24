@@ -33,8 +33,13 @@ namespace bwct
 	 * fork(), the threads are started later with start(), e.g. in the child
 	 * after fork(). Without running workers AddJob() and the parallel_*()
 	 * calls do their work in the calling thread.
-	 * Threads don't survive fork(): if workers run, call stop() before
-	 * fork() and start() again afterwards (in the parent and/or the child).
+	 * Threads don't survive fork(): in the child a started pool is
+	 * stopped, its workers don't exist there. Queued jobs are dropped in
+	 * the child (the parent still does them, their futures give
+	 * std::future_error), new jobs run in the calling thread until
+	 * start() is called in the child. The future of a job that was
+	 * running in a worker at the time of fork() never gets ready in the
+	 * child.
 	 */
 	class Threadpool : public Base {
 	private:
@@ -51,6 +56,12 @@ namespace bwct
 		bool stop_threads = false;
 
 		void worker();
+
+		// fork(): pthread_atfork() handlers for all pools, see threadpool.cc
+		static void fork_prepare() noexcept;
+		static void fork_parent() noexcept;
+		static void fork_child() noexcept;
+		void after_fork_child() noexcept;
 
 		// state of one parallel_*() call, shared by the caller and its
 		// helper jobs: a helper that only starts after the call returned

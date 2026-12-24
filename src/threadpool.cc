@@ -6,6 +6,8 @@
  */
 
 #include "bwct.h"
+#include <new>
+#include <pthread.h>
 
 namespace bwct
 {
@@ -30,11 +32,94 @@ namespace bwct
 		}
 	}
 
-	Threadpool::Threadpool()
+	namespace
 	{
+		// all pools, for the fork() handlers; never destructed, global
+		// pools are destructed at exit() in any order
+		struct Pools {
+			std::mutex mtx;
+			std::vector<Threadpool*> list;
+		};
+
+		Pools&
+		pools()
+		{
+			static Pools* p = new Pools;
+			return *p;
+		}
 	}
 
-	Threadpool::Threadpool(int num)
+	// fork() keeps the queue of every pool consistent for the child
+	void
+	Threadpool::fork_prepare() noexcept
+	{
+		Pools& p = pools();
+		p.mtx.lock();
+		for (Threadpool* pool : p.list) {
+			pool->queue_mtx.lock();
+		}
+	}
+
+	void
+	Threadpool::fork_parent() noexcept
+	{
+		Pools& p = pools();
+		for (Threadpool* pool : p.list) {
+			pool->queue_mtx.unlock();
+		}
+		p.mtx.unlock();
+	}
+
+	void
+	Threadpool::fork_child() noexcept
+	{
+		Pools& p = pools();
+		for (Threadpool* pool : p.list) {
+			pool->after_fork_child();
+		}
+		// locked by fork_prepare(), the thread that called fork() owns it
+		// in the child as well
+		p.mtx.unlock();
+	}
+
+	// only the thread that called fork() exists in the child: the workers
+	// are gone, without this exit() crashed in ~Threadpool() (join() of a
+	// thread that doesn't exist) and AddJob() queued jobs nobody did
+	void
+	Threadpool::after_fork_child() noexcept
+	{
+		if (!workers.empty()) {
+			// neither join(), detach() nor ~thread() for threads that don't
+			// exist here: the old elements are left behind
+			new (&workers) Array<std::thread>();
+		}
+		// the parent does these jobs
+		queue.clear();
+		running = false;
+		stop_threads = false;
+		num_workers = 0;
+		active_workers = 0;
+		// the waiting workers are still registered in the condition variable
+		// (pthread_cond_destroy() would wait for them) and a thread that
+		// doesn't exist here may have held control_mtx
+		new (&queue_cv) CV();
+		new (&control_mtx) std::mutex();
+		// locked by fork_prepare(), see fork_child()
+		queue_mtx.unlock();
+	}
+
+	Threadpool::Threadpool()
+	{
+		static std::once_flag once;
+		std::call_once(once, [] {
+			pthread_atfork(fork_prepare, fork_parent, fork_child);
+		});
+		Pools& p = pools();
+		std::lock_guard<std::mutex> lk(p.mtx);
+		p.list.push_back(this);
+	}
+
+	Threadpool::Threadpool(int num) : Threadpool()
 	{
 		start(num);
 	}
@@ -47,6 +132,9 @@ namespace bwct
 		} catch (...) {
 			// destructed by one of our own workers, nothing we can do
 		}
+		Pools& p = pools();
+		std::lock_guard<std::mutex> lk(p.mtx);
+		p.list.erase(std::find(p.list.begin(), p.list.end(), this));
 	}
 
 	void

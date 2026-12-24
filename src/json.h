@@ -82,7 +82,7 @@ namespace bwct
 		String parseerrormsg(const char* msg, Parserargs& args) const;
 		void iparse(Parserargs& args);
 		void parsewhitespace(Parserargs& args);
-		String parsestring(Parserargs& args);
+		String parsestring(Parserargs& args, bool key = false);
 
 		static String ESC(const String& val);
 		// throws if num does not follow the JSON number grammar

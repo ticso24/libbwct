@@ -181,19 +181,19 @@ namespace bwct
 			return iterator(elements);
 		}
 		iterator end() {
-			return iterator(elements + max + 1);
+			return iterator(elements + (max + 1));
 		}
 		const_iterator begin() const {
 			return const_iterator(elements);
 		}
 		const_iterator end() const {
-			return const_iterator(elements + max + 1);
+			return const_iterator(elements + (max + 1));
 		}
 		const_iterator cbegin() const {
 			return const_iterator(elements);
 		}
 		const_iterator cend() const {
-			return const_iterator(elements + max + 1);
+			return const_iterator(elements + (max + 1));
 		}
 		auto rbegin() {
 			return std::make_reverse_iterator(end());

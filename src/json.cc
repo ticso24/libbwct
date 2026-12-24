@@ -370,7 +370,7 @@ namespace bwct
 	}
 
 	String
-	JSON::parsestring(Parserargs& args)
+	JSON::parsestring(Parserargs& args, bool key)
 	{
 		const char* str = args.json.c_str();
 		String ret;
@@ -527,6 +527,21 @@ namespace bwct
 				}
 				break;
 			default:
+				if (key && c >= 0x80) {
+					// generate() writes invalid UTF-8 as U+FFFD: a key keeps
+					// it the same way, else keys that only differ in invalid
+					// bytes would be written as the same key
+					const char* p = &str[args.parserpos];
+					size_t n = String::utf8_seq(p, str + args.json.length(), NULL);
+					if (n == 1) {
+						ret += "\xef\xbf\xbd";
+					} else {
+						ret.append(p, n);
+					}
+					args.parserpos += n;
+					args.columnnr += n;
+					break;
+				}
 				ret.push_back(c);
 				args.parserpos += 1;
 				args.columnnr += 1;
@@ -630,7 +645,7 @@ namespace bwct
 					}
 					args.parserpos += 1;
 					args.columnnr += 1;
-					String key = parsestring(args);
+					String key = parsestring(args, true);
 					parsewhitespace(args);
 					if (jstr[args.parserpos] != ':') {
 						TError(parseerrormsg("missing \":\"", args));
